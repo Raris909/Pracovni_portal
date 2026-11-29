@@ -88,7 +88,7 @@ public sealed class CandidateCvTests(ApiFixture fixture) : IClassFixture<ApiFixt
         await RegisterAsync(candidate1, UserRoles.Candidate);
         var doc1 = await UploadAsync(candidate1, "secret.pdf", "application/pdf", "%PDF-1.7 secret"u8.ToArray(), setAsCurrent: true);
 
-        var expResp = await candidate1.PostAsJsonAsync("/api/profiles/me/experiences", new CandidateExperienceRequest
+        var expResp = await candidate1.PostAsJsonAsync("/api/profile/experiences", new CandidateExperienceRequest
         {
             Employer = "Acme",
             Position = "Dev",
@@ -97,7 +97,7 @@ public sealed class CandidateCvTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal(HttpStatusCode.Created, expResp.StatusCode);
         var exp = (await expResp.Content.ReadFromJsonAsync<CandidateExperienceResponse>())!;
 
-        var eduResp = await candidate1.PostAsJsonAsync("/api/profiles/me/education", new CandidateEducationRequest
+        var eduResp = await candidate1.PostAsJsonAsync("/api/profile/education", new CandidateEducationRequest
         {
             School = "ČVUT",
             StartDate = new DateOnly(2019, 9, 1)
@@ -113,26 +113,26 @@ public sealed class CandidateCvTests(ApiFixture fixture) : IClassFixture<ApiFixt
             (await candidate2.PutAsJsonAsync("/api/profile/cv/current", new SetCurrentCvRequest(doc1.Id))).StatusCode);
 
         Assert.Equal(HttpStatusCode.NotFound,
-            (await candidate2.PutAsJsonAsync($"/api/profiles/me/experiences/{exp.Id}", new CandidateExperienceRequest
+            (await candidate2.PutAsJsonAsync($"/api/profile/experiences/{exp.Id}", new CandidateExperienceRequest
             {
                 Employer = "Hacked",
                 Position = "Hacked",
                 StartDate = new DateOnly(2023, 1, 1)
             })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await candidate2.DeleteAsync($"/api/profiles/me/experiences/{exp.Id}")).StatusCode);
+            (await candidate2.DeleteAsync($"/api/profile/experiences/{exp.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await candidate2.PutAsJsonAsync($"/api/profiles/me/education/{edu.Id}", new CandidateEducationRequest
+            (await candidate2.PutAsJsonAsync($"/api/profile/education/{edu.Id}", new CandidateEducationRequest
             {
                 School = "Hacked",
                 StartDate = new DateOnly(2019, 9, 1)
             })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
-            (await candidate2.DeleteAsync($"/api/profiles/me/education/{edu.Id}")).StatusCode);
+            (await candidate2.DeleteAsync($"/api/profile/education/{edu.Id}")).StatusCode);
 
         using var companyClient = fixture.CreateClient();
         await RegisterAsync(companyClient, UserRoles.Company);
-        Assert.Equal(HttpStatusCode.Forbidden, (await companyClient.GetAsync("/api/profiles/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await companyClient.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await companyClient.GetAsync("/api/profile/cv")).StatusCode);
     }
 
@@ -146,7 +146,7 @@ public sealed class CandidateCvTests(ApiFixture fixture) : IClassFixture<ApiFixt
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", expiredToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/profiles/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/profile/cv")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/applications")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/chat/conversations")).StatusCode);
