@@ -1,0 +1,232 @@
+@page "/company/{CompanyId:guid}/applications"
+@page "/company/{CompanyId:guid}/jobs/{JobId:guid}/applications"
+@using System.Net
+@using Portal.Contracts.Applications
+@using Portal.Contracts.Auth
+@using Portal.Contracts.Companies
+@using Portal.Web.Services
+@inject Portal.Web.Services.AuthSession Session
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Přihlášky uchazečů</PageTitle>
+
+<div class="actions" style="margin-bottom: 1rem;">
+    <a class="btn-secondary" href="@($"company/{CompanyId}/jobs")">← Zpět na pozice</a>
+    @if (JobId.HasValue)
+    {
+        <a class="btn-secondary" href="@($"company/{CompanyId}/jobs/{JobId}/recruitment")">Náborová kola a sloty</a>
+        <a class="btn-secondary" href="@($"company/{CompanyId}/applications")">Všechny přihlášky firmy</a>
+    }
+</div>
+
+<h1>@(JobId.HasValue ? "Uchazeči na pracovní pozici" : "Všichni uchazeči firmy")</h1>
+
+<section style="margin-bottom: 1.5rem;">
+    <div style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: end;">
+        <div>
+            <label for="filter-status">Stav přihlášky</label>
+            <select id="filter-status" value="@selectedStatus" @onchange="OnStatusFilterChanged">
+                <option value="">Všechny stavy</option>
+                @foreach (var status in ApplicationStatuses.All)
+                {
+                    <option value="@status">@ApplicationDisplayHelpers.GetApplicationStatusLabel(status)</option>
+                }
+            </select>
+        </div>
+
+        <div>
+            <label for="filter-member">Odpovědný HR pracovník</label>
+            <select id="filter-member" value="@selectedMemberId" @onchange="OnMemberFilterChanged">
+                <option value="">Kdokoliv</option>
+                @foreach (var m in members)
+                {
+                    <option value="@m.Id">@m.FirstName @m.LastName</option>
+                }
+            </select>
+        </div>
+    </div>
+</section>
+
+@if (loading)
+{
+    <p>Načítání přihlášek…</p>
+}
+else if (error is not null)
+{
+    <p role="alert">@error</p>
+}
+else if (applications.Count == 0)
+{
+    <p>Zadaným filtrům neodpovídají žádné přihlášky.</p>
+}
+else
+{
+    <table>
+        <thead>
+            <tr>
+                <th>Uchazeč</th>
+                <th>E-mail</th>
+                @if (!JobId.HasValue)
+                {
+                    <th>Pozice</th>
+                }
+                <th>Stav</th>
+                <th>Odpovědný HR</th>
+                <th>Přílohy</th>
+                <th>Podáno</th>
+                <th>Akce</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var app in applications)
+            {
+                <tr>
+                    <td><strong>@app.CandidateFirstName @app.CandidateLastName</strong></td>
+                    <td>@app.CandidateEmail</td>
+                    @if (!JobId.HasValue)
+                    {
+                        <td>@app.JobTitle</td>
+                    }
+                    <td>
+                        <span class="@ApplicationDisplayHelpers.GetApplicationStatusBadgeClass(app.Status)">
+                            @ApplicationDisplayHelpers.GetApplicationStatusLabel(app.Status)
+                        </span>
+                    </td>
+                    <td>@GetMemberName(app.AssignedMemberId)</td>
+                    <td>@app.AttachedDocumentsCount</td>
+                    <td>@app.SubmittedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</td>
+                    <td class="actions">
+                        <a class="btn-secondary" href="@($"company/{CompanyId}/applications/{app.Id}")">Detail &amp; nábor</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid? JobId { get; set; }
+
+    private List<CompanyApplicationSummaryResponse> applications = [];
+    private List<CompanyMemberResponse> members = [];
+    private string selectedStatus = "";
+    private string selectedMemberId = "";
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.User is null || Session.User.Role != UserRoles.Company)
+        {
+            Navigation.NavigateTo("login");
+            return;
+        }
+
+        await LoadMembersAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Session.User is null || Session.User.Role != UserRoles.Company)
+            return;
+
+        await LoadApplicationsAsync();
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"api/companies/{CompanyId}/members");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                members = await response.Content.ReadFromJsonAsync<List<CompanyMemberResponse>>() ?? [];
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Seznam členů je pomocný pro zobrazení jmen; primární výpis přihlášek může pokračovat.
+        }
+    }
+
+    private async Task LoadApplicationsAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            var queryParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(selectedStatus))
+                queryParts.Add($"status={Uri.EscapeDataString(selectedStatus)}");
+
+            if (Guid.TryParse(selectedMemberId, out var memberGuid))
+                queryParts.Add($"assignedMemberId={memberGuid}");
+
+            var baseUrl = JobId.HasValue
+                ? $"api/companies/{CompanyId}/jobs/{JobId}/applications"
+                : $"api/companies/{CompanyId}/applications";
+
+            var url = queryParts.Count > 0 ? $"{baseUrl}?{string.Join("&", queryParts)}" : baseUrl;
+
+            using var response = await Http.GetAsync(url);
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                applications = (await response.Content.ReadFromJsonAsync<List<CompanyApplicationSummaryResponse>>() ?? [])
+                    .OrderByDescending(a => a.SubmittedAt)
+                    .ToList();
+            }
+            else
+            {
+                error = "Nepodařilo se načíst seznam přihlášek.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task OnStatusFilterChanged(ChangeEventArgs e)
+    {
+        selectedStatus = e.Value?.ToString() ?? "";
+        await LoadApplicationsAsync();
+    }
+
+    private async Task OnMemberFilterChanged(ChangeEventArgs e)
+    {
+        selectedMemberId = e.Value?.ToString() ?? "";
+        await LoadApplicationsAsync();
+    }
+
+    private string GetMemberName(Guid? memberId)
+    {
+        if (!memberId.HasValue)
+            return "Nepřiřazeno";
+
+        var member = members.FirstOrDefault(m => m.Id == memberId.Value);
+        return member is null ? memberId.Value.ToString()[..8] : $"{member.FirstName} {member.LastName}";
+    }
+
+    private bool HandleUnauthorized(HttpStatusCode statusCode)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+            return false;
+
+        Session.Logout();
+        Navigation.NavigateTo("login");
+        return true;
+    }
+}

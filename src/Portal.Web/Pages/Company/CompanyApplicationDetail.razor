@@ -1,0 +1,887 @@
+@page "/company/{CompanyId:guid}/applications/{ApplicationId:guid}"
+@using System.Net
+@using System.Text.Json
+@using Microsoft.JSInterop
+@using Portal.Contracts.Applications
+@using Portal.Contracts.Auth
+@using Portal.Contracts.Companies
+@using Portal.Contracts.Recruitment
+@using Portal.Web.Services
+@inject Portal.Web.Services.AuthSession Session
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Detail uchazeče</PageTitle>
+
+@if (loading)
+{
+    <p>Načítání detailu přihlášky…</p>
+}
+else if (application is null)
+{
+    <p role="alert">@(error ?? "Přihláška nebyla nalezena.")</p>
+}
+else
+{
+    <div class="actions" style="margin-bottom: 1rem;">
+        <a class="btn-secondary" href="@($"company/{CompanyId}/jobs/{application.JobOfferId}/applications")">← Zpět na
+            uchazeče pozice</a>
+            <a class="btn-secondary" href="@($"company/{CompanyId}/jobs/{application.JobOfferId}/recruitment")">Náborová kola a
+                sloty</a>
+            </div>
+
+            <h1>@application.ProfileSnapshot.FirstName @application.ProfileSnapshot.LastName — @application.JobTitle</h1>
+
+            @if (error is not null)
+            {
+                <p role="alert">@error</p>
+            }
+            @if (successMessage is not null)
+            {
+                <p role="status" style="color: green;">@successMessage</p>
+            }
+
+            <section>
+                <h2>Správa přihlášky</h2>
+                <p>
+                    <strong>Aktuální stav:</strong>
+                    <span class="@ApplicationDisplayHelpers.GetApplicationStatusBadgeClass(application.Status)">
+                        @ApplicationDisplayHelpers.GetApplicationStatusLabel(application.Status)
+                    </span>
+                    · <strong>Podáno:</strong> @application.SubmittedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")
+                </p>
+
+                @if (application.Status == ApplicationStatuses.Withdrawn)
+                {
+                    <p><em>Uchazeč tuto přihlášku stáhl.</em></p>
+                }
+                else
+                {
+                    <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: end;">
+                        <div>
+                            <label for="app-status-select">Změnit stav přihlášky</label>
+                            <div class="actions">
+                                <select id="app-status-select" @bind="selectedApplicationStatus">
+                                    <option value="@ApplicationStatuses.Submitted">
+                                        @ApplicationDisplayHelpers.GetApplicationStatusLabel(ApplicationStatuses.Submitted)</option>
+                                        <option value="@ApplicationStatuses.InProgress">
+                                            @ApplicationDisplayHelpers.GetApplicationStatusLabel(ApplicationStatuses.InProgress)</option>
+                                            <option value="@ApplicationStatuses.Accepted">
+                                                @ApplicationDisplayHelpers.GetApplicationStatusLabel(ApplicationStatuses.Accepted)</option>
+                                                <option value="@ApplicationStatuses.Rejected">
+                                                    @ApplicationDisplayHelpers.GetApplicationStatusLabel(ApplicationStatuses.Rejected)</option>
+                                                </select>
+                                                <button type="button" disabled="@busy" @onclick="UpdateApplicationStatusAsync">Uložit stav</button>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label for="app-assignee-select">Odpovědný HR pracovník</label>
+                                            <div class="actions">
+                                                <select id="app-assignee-select" @bind="selectedAssigneeId">
+                                                    <option value="">Nepřiřazeno</option>
+                                                    @foreach (var m in activeMembers)
+                                                    {
+                                                        <option value="@m.Id">@m.FirstName @m.LastName</option>
+                                                    }
+                                                </select>
+                                                <button type="button" disabled="@busy" @onclick="AssignMemberAsync">Přiřadit</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </section>
+
+                            <hr />
+
+                            <section>
+                                <h2>Náborová kola a hodnocení kandidáta</h2>
+
+                                @if (jobStages.Count == 0)
+                                {
+                                    <p>
+                                        Pro tuto pozici zatím nejsou definována žádná náborová kola.
+                                        <a href="@($"company/{CompanyId}/jobs/{application.JobOfferId}/recruitment")">Vytvořit náborová kola</a>
+                                    </p>
+                                }
+                                else
+                                {
+                                    @foreach (var jobStage in jobStages)
+                                    {
+                                        var assigned = assignedStages.FirstOrDefault(s => s.StageId == jobStage.Id);
+                                        var stageEvaluations = evaluationsByStage.GetValueOrDefault(jobStage.Id) ?? [];
+                                        var evalForm = GetOrCreateEvaluationForm(jobStage.Id);
+
+                                        <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
+                                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                                                <div>
+                                                    <h3 style="margin: 0;">
+                                                        @jobStage.Position. @jobStage.Name
+                                                        <small>(@ApplicationDisplayHelpers.GetStageKindLabel(jobStage.Kind))</small>
+                                                    </h3>
+                                                    @if (!string.IsNullOrWhiteSpace(jobStage.Description))
+                                                    {
+                                                        <p style="margin: .25rem 0 0 0;">@jobStage.Description</p>
+                                                    }
+                                                </div>
+
+                                                <div>
+                                                    @if (assigned is not null)
+                                                    {
+                                                        <span class="@ApplicationDisplayHelpers.GetStageStatusBadgeClass(assigned.Status)">
+                                                            @ApplicationDisplayHelpers.GetStageStatusLabel(assigned.Status)
+                                                        </span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge badge-muted">Nepřiřazeno</span>
+                                                    }
+                                                </div>
+                                            </div>
+
+                                            @if (assigned is null)
+                                            {
+                                                @if (!IsApplicationClosed)
+                                                {
+                                                    <div style="margin-top: .75rem;">
+                                                        <button type="button" disabled="@busy" @onclick="() => AssignStageAsync(jobStage.Id)">
+                                                            Zařadit uchazeče do tohoto kola
+                                                        </button>
+                                                    </div>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                var allowedTransitions = GetAllowedNextStageStatuses(assigned.Status);
+
+                                                <div style="margin-top: .75rem;">
+                                                    @if (assigned.StartedAt.HasValue)
+                                                    {
+                                                        <small>Zahájeno: @assigned.StartedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                    }
+                                                    @if (assigned.CompletedAt.HasValue)
+                                                    {
+                                                        <small> · Dokončeno: @assigned.CompletedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                    }
+
+                                                    @if (!IsApplicationClosed)
+                                                    {
+                                                        @if (allowedTransitions.Count > 0)
+                                                        {
+                                                            <div class="actions" style="margin-top: .5rem; align-items: center;">
+                                                                <label for="@($"stage-status-{jobStage.Id}")" style="margin: 0;">Posunout stav kola:</label>
+                                                                <select id="@($"stage-status-{jobStage.Id}")"
+                                                                        value="@GetSelectedStageStatus(assigned, allowedTransitions)"
+                                                                        @onchange="e => OnStageStatusSelectionChanged(jobStage.Id, e)">
+                                                                    @foreach (var st in allowedTransitions)
+                                                                    {
+                                                                        <option value="@st">@ApplicationDisplayHelpers.GetStageStatusLabel(st)</option>
+                                                                    }
+                                                                </select>
+                                                                <button type="button" disabled="@busy"
+                                                                        @onclick="() => UpdateStageStatusAsync(assigned, allowedTransitions)">
+                                                                    Uložit stav kola
+                                                                </button>
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <p style="margin: .35rem 0 0 0;"><small><em>Toto náborové kolo je již uzavřené a jeho stav nelze dále
+                                                                měnit.</em></small></p>
+                                                            }
+                                                        }
+                                                    </div>
+
+                                                    <div style="margin-top: 1rem; padding-top: .75rem; border-top: 1px dashed #ccc;">
+                                                        <h4>Hodnocení v tomto kole (@stageEvaluations.Count)</h4>
+
+                                                        @if (stageEvaluations.Count == 0)
+                                                        {
+                                                            <p>Zatím žádné hodnocení.</p>
+                                                        }
+                                                        else
+                                                        {
+                                                            @foreach (var ev in stageEvaluations)
+                                                            {
+                                                                <div style="background: #f9f9f9; padding: .65rem .85rem; border-radius: 4px; margin-bottom: .5rem;">
+                                                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: .5rem;">
+                                                                        <div>
+                                                                            <strong>@GetMemberName(ev.AuthorMemberId)</strong>
+                                                                            @if (ev.Score.HasValue)
+                                                                            {
+                                                                                <span> · Skóre: <strong>@ev.Score / 100</strong></span>
+                                                                            }
+                                                                            <small> · @ev.UpdatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                                        </div>
+                                                                        @if (!IsApplicationClosed && currentMember?.Id == ev.AuthorMemberId)
+                                                                        {
+                                                                            <button type="button" disabled="@busy" @onclick="() => StartEditEvaluation(jobStage.Id, ev)">
+                                                                                Upravit moje hodnocení
+                                                                            </button>
+                                                                        }
+                                                                    </div>
+                                                                    <p style="margin: .35rem 0 0 0; white-space: pre-line;">@ev.Note</p>
+                                                                </div>
+                                                            }
+                                                        }
+
+                                                        @if (!IsApplicationClosed)
+                                                        {
+                                                            <div style="margin-top: .75rem; max-width: 34rem;">
+                                                                <h5>@(evalForm.EditingEvaluationId.HasValue ? "Upravit hodnocení" : "Přidat hodnocení")</h5>
+                                                                <div style="display: grid; gap: .5rem;">
+                                                                    <div>
+                                                                        <label for="@($"eval-score-{jobStage.Id}")">Skóre (0–100, volitelné)</label>
+                                                                        <input type="number" id="@($"eval-score-{jobStage.Id}")" min="0" max="100"
+                                                                               @bind="evalForm.Score" placeholder="např. 85" />
+                                                                    </div>
+
+                                                                    <div>
+                                                                        <label for="@($"eval-note-{jobStage.Id}")">Poznámka / zpětná vazba *</label>
+                                                                        <textarea id="@($"eval-note-{jobStage.Id}")" rows="3" @bind="evalForm.Note"
+                                                                                  placeholder="Shrnutí výkonu uchazeče v tomto kole…"></textarea>
+                                                                    </div>
+
+                                                                    <div class="actions">
+                                                                        <button type="button" disabled="@busy" @onclick="() => SaveEvaluationAsync(jobStage.Id)">
+                                                                            @(evalForm.EditingEvaluationId.HasValue ? "Uložit úpravu hodnocení" : "Uložit hodnocení")
+                                                                        </button>
+                                                                        @if (evalForm.EditingEvaluationId.HasValue)
+                                                                        {
+                                                                            <button type="button" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
+                                                                                Zrušit
+                                                                            </button>
+                                                                        }
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        }
+                                                    </div>
+                                                }
+                                            </article>
+                                        }
+                                    }
+                                </section>
+
+                                <hr />
+
+                                <section>
+                                    <h2>Přiložené dokumenty (@application.AttachedDocuments.Count)</h2>
+                                    @if (application.AttachedDocuments.Count == 0)
+                                    {
+                                        <p>Uchazeč nepřiložil žádné dokumenty.</p>
+                                    }
+                                    else
+                                    {
+                                        <table>
+                                            <thead>
+                                                <tr>
+                                                    <th>Název souboru</th>
+                                                    <th>Typ</th>
+                                                    <th>Velikost</th>
+                                                    <th>Akce</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var doc in application.AttachedDocuments)
+                                                {
+                                                    <tr>
+                                                        <td><strong>@doc.OriginalFilename</strong></td>
+                                                        <td>@ApplicationDisplayHelpers.GetDocumentKindLabel(doc.Kind)</td>
+                                                        <td>@ApplicationDisplayHelpers.FormatFileSize(doc.SizeBytes)</td>
+                                                        <td>
+                                                            <button type="button" disabled="@busy" @onclick="() => DownloadDocumentAsync(doc)">
+                                                                Stáhnout
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    }
+                                </section>
+
+                                <hr />
+
+                                <section>
+                                    <h2>Profil uchazeče (v době podání přihlášky)</h2>
+                                    <p><strong>E-mail:</strong> @application.ProfileSnapshot.Email</p>
+                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Phone))
+                                    {
+                                        <p><strong>Telefon:</strong> @application.ProfileSnapshot.Phone</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Headline))
+                                    {
+                                        <p><strong>Titulek:</strong> @application.ProfileSnapshot.Headline</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.City) ||
+                                !string.IsNullOrWhiteSpace(application.ProfileSnapshot.CountryCode))
+                                    {
+                                        <p><strong>Lokalita:</strong> @string.Join(", ", new[] { application.ProfileSnapshot.City,
+        application.ProfileSnapshot.CountryCode }.Where(s => !string.IsNullOrWhiteSpace(s)))</p>
+                                        }
+                                        @if (application.ProfileSnapshot.Skills.Count > 0)
+                                        {
+                                            <p><strong>Dovednosti:</strong> @string.Join(", ", application.ProfileSnapshot.Skills)</p>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Summary))
+                                        {
+                                            <p style="white-space: pre-line;"><strong>O uchazeči:</strong><br />@application.ProfileSnapshot.Summary</p>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(application.CoverMessage))
+                                        {
+                                            <p style="white-space: pre-line;"><strong>Průvodní zpráva k přihlášce:</strong><br />@application.CoverMessage</p>
+                                        }
+
+                                        @if (application.ProfileSnapshot.Experiences.Count > 0)
+                                        {
+                                            <h3>Pracovní zkušenosti</h3>
+                                            @foreach (var exp in application.ProfileSnapshot.Experiences)
+                                            {
+                                                <article>
+                                                    <h4>@exp.Position — @exp.Employer</h4>
+                                                    <p>@exp.StartDate.ToString("MM/yyyy") – @(exp.EndDate?.ToString("MM/yyyy") ?? "současnost")</p>
+                                                    @if (!string.IsNullOrWhiteSpace(exp.Description))
+                                                    {
+                                                        <p style="white-space: pre-line;">@exp.Description</p>
+                                                    }
+                                                </article>
+                                            }
+                                        }
+
+                                        @if (application.ProfileSnapshot.Education.Count > 0)
+                                        {
+                                            <h3>Vzdělání</h3>
+                                            @foreach (var edu in application.ProfileSnapshot.Education)
+                                            {
+                                                <article>
+                                                    <h4>@edu.School</h4>
+                                                    <p>
+                                                        @if (!string.IsNullOrWhiteSpace(edu.Degree))
+                                                        {
+                                                            <span>@edu.Degree · </span>
+                                                        }
+                                                        @if (!string.IsNullOrWhiteSpace(edu.FieldOfStudy))
+                                                        {
+                                                            <span>@edu.FieldOfStudy · </span>
+                                                        }
+                                                        <span>@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost")</span>
+                                                    </p>
+                                                </article>
+                                            }
+                                        }
+                                    </section>
+                                }
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid ApplicationId { get; set; }
+
+    private CompanyApplicationDetailResponse? application;
+    private List<CompanyMemberResponse> members = [];
+    private List<CompanyMemberResponse> activeMembers = [];
+    private CompanyMemberResponse? currentMember;
+    private List<RecruitmentStageResponse> jobStages = [];
+    private List<ApplicationStageResponse> assignedStages = [];
+    private readonly Dictionary<Guid, List<CandidateEvaluationResponse>> evaluationsByStage = [];
+    private readonly Dictionary<Guid, string> pendingStageStatusByStageId = [];
+    private readonly Dictionary<Guid, EvaluationFormModel> evaluationFormsByStageId = [];
+
+    private string selectedApplicationStatus = ApplicationStatuses.Submitted;
+    private string selectedAssigneeId = "";
+
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? successMessage;
+
+    private bool IsApplicationClosed =>
+        application?.Status is ApplicationStatuses.Accepted
+            or ApplicationStatuses.Rejected
+            or ApplicationStatuses.Withdrawn;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.User is null || Session.User.Role != UserRoles.Company)
+        {
+            Navigation.NavigateTo("login");
+            return;
+        }
+
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        loading = true;
+        error = null;
+
+        try
+        {
+            await LoadMembersAsync();
+
+            using var appResponse = await Http.GetAsync($"api/companies/{CompanyId}/applications/{ApplicationId}");
+            if (HandleUnauthorized(appResponse.StatusCode))
+                return;
+
+            if (!appResponse.IsSuccessStatusCode)
+            {
+                error = "Přihlášku se nepodařilo načíst.";
+                return;
+            }
+
+            application = await appResponse.Content.ReadFromJsonAsync<CompanyApplicationDetailResponse>();
+            if (application is null)
+                return;
+
+            selectedApplicationStatus = application.Status;
+            selectedAssigneeId = application.AssignedMemberId?.ToString() ?? "";
+
+            await LoadJobStagesAsync(application.JobOfferId);
+            await LoadAssignedStagesAndEvaluationsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        using var response = await Http.GetAsync($"api/companies/{CompanyId}/members");
+        if (HandleUnauthorized(response.StatusCode))
+            return;
+
+        if (response.IsSuccessStatusCode)
+        {
+            members = await response.Content.ReadFromJsonAsync<List<CompanyMemberResponse>>() ?? [];
+            activeMembers = members.Where(m => m.IsActive).ToList();
+            currentMember = members.FirstOrDefault(m => m.UserId == Session.User?.Id);
+        }
+    }
+
+    private async Task LoadJobStagesAsync(Guid jobOfferId)
+    {
+        using var response = await Http.GetAsync($"api/companies/{CompanyId}/jobs/{jobOfferId}/stages");
+        if (HandleUnauthorized(response.StatusCode))
+            return;
+
+        if (response.IsSuccessStatusCode)
+        {
+            jobStages = (await response.Content.ReadFromJsonAsync<List<RecruitmentStageResponse>>() ?? [])
+                .OrderBy(s => s.Position)
+                .ToList();
+        }
+    }
+
+    private async Task LoadAssignedStagesAndEvaluationsAsync()
+    {
+        using var response = await Http.GetAsync($"api/companies/{CompanyId}/applications/{ApplicationId}/stages");
+        if (HandleUnauthorized(response.StatusCode))
+            return;
+
+        if (!response.IsSuccessStatusCode)
+            return;
+
+        assignedStages = (await response.Content.ReadFromJsonAsync<List<ApplicationStageResponse>>() ?? [])
+            .OrderBy(s => s.StagePosition)
+            .ToList();
+
+        pendingStageStatusByStageId.Clear();
+        evaluationsByStage.Clear();
+
+        foreach (var stage in assignedStages)
+        {
+            var allowed = GetAllowedNextStageStatuses(stage.Status);
+            if (allowed.Count > 0)
+            {
+                pendingStageStatusByStageId[stage.StageId] = allowed[0];
+            }
+            await LoadEvaluationsForStageAsync(stage.StageId);
+        }
+    }
+
+    private async Task LoadEvaluationsForStageAsync(Guid stageId)
+    {
+        using var response = await Http.GetAsync(
+            $"api/companies/{CompanyId}/applications/{ApplicationId}/stages/{stageId}/evaluations");
+        if (HandleUnauthorized(response.StatusCode))
+            return;
+
+        if (response.IsSuccessStatusCode)
+        {
+            var list = await response.Content.ReadFromJsonAsync<List<CandidateEvaluationResponse>>() ?? [];
+            evaluationsByStage[stageId] = list.OrderByDescending(e => e.CreatedAt).ToList();
+        }
+    }
+
+    private static IReadOnlyList<string> GetAllowedNextStageStatuses(string currentStatus) => currentStatus switch
+    {
+        ApplicationStageStatuses.Pending =>
+        [
+            ApplicationStageStatuses.InProgress,
+            ApplicationStageStatuses.Passed,
+            ApplicationStageStatuses.Failed,
+            ApplicationStageStatuses.Skipped
+        ],
+        ApplicationStageStatuses.InProgress =>
+        [
+            ApplicationStageStatuses.Passed,
+            ApplicationStageStatuses.Failed,
+            ApplicationStageStatuses.Skipped
+        ],
+        _ => []
+    };
+
+    private async Task UpdateApplicationStatusAsync()
+    {
+        if (application is null)
+            return;
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/status",
+                new UpdateCompanyApplicationStatusRequest(selectedApplicationStatus));
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                var updated = await response.Content.ReadFromJsonAsync<CompanyApplicationDetailResponse>();
+                if (updated is not null)
+                {
+                    application = updated;
+                    selectedApplicationStatus = updated.Status;
+                }
+                successMessage = "Stav přihlášky byl aktualizován.";
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Změna stavu přihlášky selhala.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task AssignMemberAsync()
+    {
+        if (application is null)
+            return;
+
+        Guid? memberId = Guid.TryParse(selectedAssigneeId, out var parsed) ? parsed : null;
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/assignee",
+                new AssignApplicationMemberRequest(memberId));
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                var updated = await response.Content.ReadFromJsonAsync<CompanyApplicationDetailResponse>();
+                if (updated is not null)
+                {
+                    application = updated;
+                    selectedAssigneeId = updated.AssignedMemberId?.ToString() ?? "";
+                }
+                successMessage = "Odpovědný HR pracovník byl aktualizován.";
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Přiřazení HR pracovníka selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task AssignStageAsync(Guid stageId)
+    {
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.PutAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/stages/{stageId}", null);
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadAssignedStagesAndEvaluationsAsync();
+                successMessage = "Uchazeč byl zařazen do náborového kola.";
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Zařazení do kola selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string GetSelectedStageStatus(ApplicationStageResponse stage, IReadOnlyList<string> allowedTransitions) =>
+        pendingStageStatusByStageId.TryGetValue(stage.StageId, out var value) && allowedTransitions.Contains(value)
+            ? value
+            : allowedTransitions[0];
+
+    private void OnStageStatusSelectionChanged(Guid stageId, ChangeEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(e.Value?.ToString()))
+        {
+            pendingStageStatusByStageId[stageId] = e.Value.ToString()!;
+        }
+    }
+
+    private async Task UpdateStageStatusAsync(ApplicationStageResponse stage, IReadOnlyList<string> allowedTransitions)
+    {
+        var targetStatus = GetSelectedStageStatus(stage, allowedTransitions);
+        var now = DateTimeOffset.UtcNow;
+
+        DateTimeOffset? startedAt;
+        DateTimeOffset? completedAt;
+
+        if (targetStatus == ApplicationStageStatuses.InProgress)
+        {
+            startedAt = stage.StartedAt ?? now;
+            completedAt = null;
+        }
+        else
+        {
+            startedAt = stage.StartedAt ?? now;
+            completedAt = now < startedAt.Value ? startedAt.Value : now;
+        }
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            var request = new UpdateApplicationStageStatusRequest(targetStatus, startedAt, completedAt);
+            using var response = await Http.PatchAsJsonAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/stages/{stage.StageId}/status",
+                request);
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadAssignedStagesAndEvaluationsAsync();
+                successMessage = "Stav náborového kola byl aktualizován.";
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Aktualizace stavu kola selhala.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private EvaluationFormModel GetOrCreateEvaluationForm(Guid stageId)
+    {
+        if (!evaluationFormsByStageId.TryGetValue(stageId, out var form))
+        {
+            form = new EvaluationFormModel();
+            evaluationFormsByStageId[stageId] = form;
+        }
+        return form;
+    }
+
+    private void StartEditEvaluation(Guid stageId, CandidateEvaluationResponse evaluation)
+    {
+        var form = GetOrCreateEvaluationForm(stageId);
+        form.EditingEvaluationId = evaluation.Id;
+        form.Score = evaluation.Score;
+        form.Note = evaluation.Note;
+    }
+
+    private void CancelEditEvaluation(Guid stageId)
+    {
+        evaluationFormsByStageId[stageId] = new EvaluationFormModel();
+    }
+
+    private async Task SaveEvaluationAsync(Guid stageId)
+    {
+        var form = GetOrCreateEvaluationForm(stageId);
+
+        if (form.Score is < 0 or > 100)
+        {
+            error = "Skóre musí být číslo v rozsahu 0 až 100.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(form.Note))
+        {
+            error = "Poznámka hodnocení nesmí být prázdná.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            var request = new UpsertCandidateEvaluationRequest(form.Score, form.Note.Trim());
+            using var response = form.EditingEvaluationId.HasValue
+                ? await Http.PutAsJsonAsync(
+                    $"api/companies/{CompanyId}/applications/{ApplicationId}/stages/{stageId}/evaluations/{form.EditingEvaluationId}",
+                    request)
+                : await Http.PostAsJsonAsync(
+                    $"api/companies/{CompanyId}/applications/{ApplicationId}/stages/{stageId}/evaluations",
+                    request);
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                CancelEditEvaluation(stageId);
+                await LoadEvaluationsForStageAsync(stageId);
+                successMessage = "Hodnocení kandidáta bylo uloženo.";
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Uložení hodnocení selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DownloadDocumentAsync(ApplicationAttachedDocumentResponse doc)
+    {
+        busy = true;
+        error = null;
+
+        try
+        {
+            using var response = await Http.GetAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/documents/{doc.DocumentId}");
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (!response.IsSuccessStatusCode)
+            {
+                error = "Dokument se nepodařilo stáhnout.";
+                return;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("portalDownloadStream", doc.OriginalFilename, doc.MimeType, streamRef);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JSException)
+        {
+            error = "Chyba při stahování dokumentu.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string GetMemberName(Guid memberId)
+    {
+        var member = members.FirstOrDefault(m => m.Id == memberId);
+        return member is null ? memberId.ToString()[..8] : $"{member.FirstName} {member.LastName}";
+    }
+
+    private static async Task<string> ReadErrorMessageAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            if (doc.RootElement.TryGetProperty("title", out var titleProp)
+                && titleProp.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(titleProp.GetString()))
+            {
+                return titleProp.GetString()!;
+            }
+            if (doc.RootElement.TryGetProperty("message", out var msgProp)
+                && msgProp.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(msgProp.GetString()))
+            {
+                return msgProp.GetString()!;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return fallback;
+    }
+
+    private bool HandleUnauthorized(HttpStatusCode statusCode)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+            return false;
+
+        Session.Logout();
+        Navigation.NavigateTo("login");
+        return true;
+    }
+
+    private sealed class EvaluationFormModel
+    {
+        public Guid? EditingEvaluationId { get; set; }
+        public short? Score { get; set; }
+        public string Note { get; set; } = "";
+    }
+}
