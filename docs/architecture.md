@@ -51,25 +51,21 @@ flowchart TD
 
 | Metoda a cesta | Přístup | Výsledek |
 | --- | --- | --- |
-## Rozhraní API
-
-| Metoda a cesta | Přístup | Výsledek |
-| --- | --- | --- |
 | `POST /api/auth/register` | Veřejný | `201` + JWT; duplicitní e-mail `409` |
 | `POST /api/auth/login` | Veřejný | `200` + JWT; nesprávné údaje `401` |
 | `GET /api/auth/me` | JWT | Aktivní vlastní účet; jinak `401` |
-| `GET /api/profile` | JWT `candidate` | Získání kompletního profilu uchazeče (údaje, praxe, vzdělání) |
-| `PUT /api/profile` | JWT `candidate` | Aktualizace základních údajů a dovedností v profilu; `200` |
-| `GET /api/profile/experiences` | JWT `candidate` | Seznam vlastních pracovních zkušeností |
-| `GET /api/profile/experiences/{id}` | JWT `candidate` | Detail vlastní pracovní zkušenosti; cizí či neexistující `404` |
-| `POST /api/profile/experiences` | JWT `candidate` | Přidání nové pracovní zkušenosti; `201` + `Location` detailu |
-| `PUT /api/profile/experiences/{id}` | JWT `candidate` | Úprava pracovní zkušenosti; cizí či neexistující `404` |
-| `DELETE /api/profile/experiences/{id}`| JWT `candidate` | Smazání pracovní zkušenosti; `204`, cizí či neexistující `404` |
-| `GET /api/profile/education` | JWT `candidate` | Seznam vlastního vzdělání |
-| `GET /api/profile/education/{id}` | JWT `candidate` | Detail vlastního vzdělání; cizí či neexistující `404` |
-| `POST /api/profile/education` | JWT `candidate` | Přidání záznamu o vzdělání; `201` + `Location` detailu |
-| `PUT /api/profile/education/{id}` | JWT `candidate` | Úprava záznamu o vzdělání; cizí či neexistující `404` |
-| `DELETE /api/profile/education/{id}` | JWT `candidate` | Smazání záznamu o vzdělání; `204`, cizí či neexistující `404` |
+| `GET /api/profile` | Aktivní účet `candidate` | Kompletní profil uchazeče (údaje, praxe, vzdělání) |
+| `PUT /api/profile` | Aktivní účet `candidate` | Aktualizace základních údajů a dovedností, `200` |
+| `GET /api/profile/experiences` | JWT `candidate` | Seznam vlastních pracovních zkušeností, pro neaktivní účet prázdný |
+| `GET /api/profile/experiences/{id}` | Aktivní účet `candidate` | Detail vlastní pracovní zkušenosti, cizí či neexistující `404` |
+| `POST /api/profile/experiences` | Aktivní účet `candidate` | Přidání nové pracovní zkušenosti, `201` + `Location` detailu |
+| `PUT /api/profile/experiences/{id}` | Aktivní účet `candidate` | Úprava pracovní zkušenosti, cizí či neexistující `404` |
+| `DELETE /api/profile/experiences/{id}` | Aktivní účet `candidate` | Smazání pracovní zkušenosti, `204`, cizí či neexistující `404` |
+| `GET /api/profile/education` | JWT `candidate` | Seznam vlastního vzdělání, pro neaktivní účet prázdný |
+| `GET /api/profile/education/{id}` | Aktivní účet `candidate` | Detail vlastního vzdělání, cizí či neexistující `404` |
+| `POST /api/profile/education` | Aktivní účet `candidate` | Přidání záznamu o vzdělání, `201` + `Location` detailu |
+| `PUT /api/profile/education/{id}` | Aktivní účet `candidate` | Úprava záznamu o vzdělání, cizí či neexistující `404` |
+| `DELETE /api/profile/education/{id}` | Aktivní účet `candidate` | Smazání záznamu o vzdělání, `204`, cizí či neexistující `404` |
 | `POST /api/companies` | Aktivní účet `company` | Vytvoření firmy a členství zakladatele `owner` v jedné transakci; `201` + detail, duplicita registračního čísla v zemi `409` |
 | `GET /api/companies` | JWT `company` | Seznam firem s vlastním aktivním členstvím a aktivním firemním účtem |
 | `GET /api/companies/{companyId}` | Aktivní účet `company` a členství | Firma a vlastní členství; nepřístupná či neexistující firma `404` |
@@ -102,7 +98,7 @@ flowchart TD
 | `POST /api/companies/{companyId}/members` | Aktivní `owner` nebo `admin` | Přidání existujícího aktivního firemního účtu nebo obnovení členství; `201`, duplicita `409` |
 | `PATCH /api/companies/{companyId}/members/{memberId}` | Aktivní `owner` nebo `admin` | Změna role HR na `admin` či `recruiter`; `200` |
 | `DELETE /api/companies/{companyId}/members/{memberId}` | Aktivní `owner` nebo `admin` | Deaktivace HR členství se zachováním vazeb; `204` |
-| `GET /api/jobs?offset=0&limit=20` | Veřejný | Zveřejněné nabídky s neuplynulým nebo neurčeným deadlinem |
+| `GET /api/jobs?offset=0&limit=20&q=&workMode=&employmentType=&location=&salaryMin=&sort=newest` | Veřejný | Zveřejněné nabídky s neuplynulým nebo neurčeným deadlinem; volitelné fulltextové vyhledávání (`q`), filtry (`workMode`, `employmentType`, `location`, `salaryMin`) a řazení (`newest`, `salary_desc`, `deadline_asc`) |
 | `GET /api/jobs/{jobId}` | Veřejný | Detail dostupné nabídky s údaji firmy; ostatní stavy, uplynulý deadline či neexistující ID `404` |
 | `/hubs/chat` (SignalR) | JWT | WebSocket připojení; zprávy se připravují |
 | `GET /health/live` | Veřejný | Běh procesu API |
@@ -111,7 +107,7 @@ flowchart TD
 | `GET /swagger` | Jen Development | Swagger UI |
 
 - JSON: `camelCase`; validační a aplikační chyby: Problem Details (`application/problem+json`).
-- Nabídky: `offset ≥ 0`, `limit 1–100`; neplatné hodnoty → `400`.
+- Nabídky: `offset ≥ 0`, `limit 1–100`, `salaryMin ≥ 0`, `workMode` (`onsite`/`hybrid`/`remote`), `employmentType` (`full_time`/`part_time`/`contract`/`internship`), `sort` (`newest`/`salary_desc`/`deadline_asc`); neplatné hodnoty → `400`.
 - Datové modely kontraktů: [AuthContracts.cs](../src/Portal.Contracts/Auth/AuthContracts.cs), [CompanyContracts.cs](../src/Portal.Contracts/Companies/CompanyContracts.cs), [JobOfferContracts.cs](../src/Portal.Contracts/Jobs/JobOfferContracts.cs).
 
 ## Přihlášení a oprávnění
