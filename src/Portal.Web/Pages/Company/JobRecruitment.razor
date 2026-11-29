@@ -89,12 +89,12 @@ else
                 <DataAnnotationsValidator />
 
                 <div>
-                    <label for="stage-name">Název kola *</label>
+                    <label for="stage-name">Název kola</label>
                     <InputText @bind-Value="stageForm.Name" id="stage-name" placeholder="např. Technický pohovor" />
                 </div>
 
                 <div>
-                    <label for="stage-kind">Typ kola *</label>
+                    <label for="stage-kind">Typ kola</label>
                     <InputSelect @bind-Value="stageForm.Kind" id="stage-kind">
                         @foreach (var kind in RecruitmentStageKinds.All)
                         {
@@ -236,7 +236,7 @@ else
                         {
                             <form @onsubmit="SaveSlotAsync">
                                 <div>
-                                    <label for="slot-interviewer">Tazatel (HR člen) *</label>
+                                    <label for="slot-interviewer">Tazatel (HR člen)</label>
                                     <select id="slot-interviewer" @bind="slotForm.InterviewerMemberId" required>
                                         @foreach (var m in activeMembers)
                                         {
@@ -246,18 +246,18 @@ else
                                 </div>
 
                                 <div>
-                                    <label for="slot-date">Datum pohovoru *</label>
+                                    <label for="slot-date">Datum pohovoru</label>
                                     <InputDate @bind-Value="slotForm.Date" id="slot-date" />
                                 </div>
 
                                 <div>
-                                    <label for="slot-start-time">Čas začátku *</label>
+                                    <label for="slot-start-time">Čas začátku</label>
                                     <input type="time" id="slot-start-time" value="@slotForm.StartTimeText"
                                            @onchange="e => slotForm.StartTimeText = e.Value?.ToString() ?? string.Empty" required />
                                 </div>
 
                                 <div>
-                                    <label for="slot-end-time">Čas konce *</label>
+                                    <label for="slot-end-time">Čas konce</label>
                                     <input type="time" id="slot-end-time" value="@slotForm.EndTimeText"
                                            @onchange="e => slotForm.EndTimeText = e.Value?.ToString() ?? string.Empty" required />
                                 </div>
