@@ -22,7 +22,7 @@ public sealed class UpdateCandidateProfileRequest : IValidatableObject
     [MaxLength(200)]
     public string? City { get; set; }
 
-    [RegularExpression("^[A-Z]{2}$")]
+    [RegularExpression(@"^(?:[A-Z]{2}|\s*)$")]
     public string? CountryCode { get; set; }
 
     [Required, MaxLength(50)]

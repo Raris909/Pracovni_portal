@@ -22,7 +22,7 @@ public sealed class ApplicationTests(ApiFixture fixture) : IClassFixture<ApiFixt
         using var candidate = fixture.CreateClient();
         await RegisterAsync(candidate, UserRoles.Candidate);
 
-        var updateProfile = await candidate.PutAsJsonAsync("/api/profiles/me", new UpdateCandidateProfileRequest
+        var updateProfile = await candidate.PutAsJsonAsync("/api/profile", new UpdateCandidateProfileRequest
         {
             FirstName = "Jan",
             LastName = "Novák",
@@ -35,7 +35,7 @@ public sealed class ApplicationTests(ApiFixture fixture) : IClassFixture<ApiFixt
         });
         Assert.Equal(HttpStatusCode.OK, updateProfile.StatusCode);
 
-        var expResp = await candidate.PostAsJsonAsync("/api/profiles/me/experiences", new CandidateExperienceRequest
+        var expResp = await candidate.PostAsJsonAsync("/api/profile/experiences", new CandidateExperienceRequest
         {
             Employer = "Tech s.r.o.",
             Position = "Developer",
@@ -62,7 +62,7 @@ public sealed class ApplicationTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal("Backend .NET Developer", submitted.ProfileSnapshot.Headline);
         Assert.Single(submitted.ProfileSnapshot.Experiences);
 
-        var laterUpdate = await candidate.PutAsJsonAsync("/api/profiles/me", new UpdateCandidateProfileRequest
+        var laterUpdate = await candidate.PutAsJsonAsync("/api/profile", new UpdateCandidateProfileRequest
         {
             FirstName = "Jan",
             LastName = "Změněný",
