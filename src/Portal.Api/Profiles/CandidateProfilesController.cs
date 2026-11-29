@@ -69,11 +69,15 @@ public sealed class CandidateExperiencesController(ICandidateProfileRepository p
     [HttpPost]
     [ProducesResponseType(typeof(CandidateExperienceResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CandidateExperienceResponse>> Add(
         CandidateExperienceRequest request, CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(User.FindFirstValue("sub")!);
         var experience = await profiles.AddExperienceAsync(userId, request, cancellationToken);
+        if (experience is null)
+            return NotFound();
+
         return CreatedAtAction(nameof(Get), new { id = experience.Id }, experience);
     }
 
@@ -134,11 +138,15 @@ public sealed class CandidateEducationController(ICandidateProfileRepository pro
     [HttpPost]
     [ProducesResponseType(typeof(CandidateEducationResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CandidateEducationResponse>> Add(
         CandidateEducationRequest request, CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(User.FindFirstValue("sub")!);
         var education = await profiles.AddEducationAsync(userId, request, cancellationToken);
+        if (education is null)
+            return NotFound();
+
         return CreatedAtAction(nameof(Get), new { id = education.Id }, education);
     }
 

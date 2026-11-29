@@ -59,6 +59,37 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         Assert.Equal("Upravené Jméno", meResponse!.FirstName);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    public async Task BlankOptionalProfileFieldsAreStoredAsNull(string blank)
+    {
+        const string path = "/api/profile";
+        using var client = fixture.CreateClient();
+        await RegisterAsync(client);
+
+        var request = new UpdateCandidateProfileRequest
+        {
+            FirstName = "Test",
+            LastName = "Candidate",
+            Phone = blank,
+            Headline = blank,
+            Summary = blank,
+            City = blank,
+            CountryCode = blank
+        };
+
+        using var response = await client.PutAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var profile = (await client.GetFromJsonAsync<CandidateProfileResponse>(path))!;
+        Assert.Null(profile.Phone);
+        Assert.Null(profile.Headline);
+        Assert.Null(profile.Summary);
+        Assert.Null(profile.City);
+        Assert.Null(profile.CountryCode);
+    }
+
     [Fact]
     public async Task Experience_CanBeAddedUpdatedAndRemoved()
     {
@@ -94,6 +125,7 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         {
             Employer = "  Firma A.s.  ",
             Position = "  Senior Vývojář  ",
+            Description = " \t ",
             StartDate = new DateOnly(2020, 1, 1),
             EndDate = new DateOnly(2023, 1, 1)
         };
@@ -147,12 +179,14 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         var profile = (await client.GetFromJsonAsync<CandidateProfileResponse>(path))!;
         Assert.Equal(addedEducation, Assert.Single(profile.Education));
 
-        addRequest.Degree = "Mgr.";
+        addRequest.FieldOfStudy = " \t ";
+        addRequest.Degree = "";
         addRequest.EndDate = addRequest.StartDate;
         var updateResponse = await client.PutAsJsonAsync($"{path}/education/{addedEducation.Id}", addRequest);
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
         var updatedEducation = (await updateResponse.Content.ReadFromJsonAsync<CandidateEducationResponse>())!;
-        Assert.Equal("Mgr.", updatedEducation.Degree);
+        Assert.Null(updatedEducation.FieldOfStudy);
+        Assert.Null(updatedEducation.Degree);
         Assert.Equal(addRequest.StartDate, updatedEducation.EndDate);
         Assert.Equal(updatedEducation, await client.GetFromJsonAsync<CandidateEducationResponse>($"{path}/education/{addedEducation.Id}"));
 
@@ -205,7 +239,31 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         if (role is not null)
             await RegisterAsync(client, role);
 
-        await AssertAccessDeniedAsync(client, expectedStatus, Guid.NewGuid(), Guid.NewGuid());
+        await AssertAccessDeniedAsync(client, expectedStatus, expectedStatus, Guid.NewGuid(), Guid.NewGuid());
+    }
+
+    [Fact]
+    public async Task InactiveCandidateCannotAccessOrChangeProfileWithExistingToken()
+    {
+        const string path = "/api/profile";
+        using var client = fixture.CreateClient();
+        var user = await RegisterAsync(client);
+        using var experienceResponse = await client.PostAsJsonAsync($"{path}/experiences", NewEntry("experiences"));
+        using var educationResponse = await client.PostAsJsonAsync($"{path}/education", NewEntry("education"));
+        experienceResponse.EnsureSuccessStatusCode();
+        educationResponse.EnsureSuccessStatusCode();
+        var experience = (await experienceResponse.Content.ReadFromJsonAsync<CandidateExperienceResponse>())!;
+        var education = (await educationResponse.Content.ReadFromJsonAsync<CandidateEducationResponse>())!;
+
+        await fixture.QueryAsync("UPDATE portal.users SET is_active = false WHERE id = $1", user.Id);
+
+        await AssertAccessDeniedAsync(client, HttpStatusCode.NotFound, HttpStatusCode.OK, experience.Id, education.Id);
+
+        await fixture.QueryAsync("UPDATE portal.users SET is_active = true WHERE id = $1", user.Id);
+        var profile = (await client.GetFromJsonAsync<CandidateProfileResponse>(path))!;
+        Assert.Equal(user.FirstName, profile.FirstName);
+        Assert.Equal(experience, Assert.Single(profile.Experiences));
+        Assert.Equal(education, Assert.Single(profile.Education));
     }
 
     [Theory]
@@ -293,7 +351,8 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         Assert.Equal(user.FirstName, await fixture.QueryAsync("SELECT first_name FROM portal.users WHERE id = $1", user.Id));
     }
 
-    private static async Task AssertAccessDeniedAsync(HttpClient client, HttpStatusCode status, Guid experienceId, Guid educationId)
+    private static async Task AssertAccessDeniedAsync(
+        HttpClient client, HttpStatusCode status, HttpStatusCode listStatus, Guid experienceId, Guid educationId)
     {
         Assert.Equal(status, (await client.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(status, (await client.PutAsJsonAsync("/api/profile",
@@ -304,7 +363,10 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
             var path = $"/api/profile/{collection}";
             var request = NewEntry(collection);
             request[collection == "experiences" ? "employer" : "school"] = "Changed";
-            Assert.Equal(status, (await client.GetAsync(path)).StatusCode);
+            using var listResponse = await client.GetAsync(path);
+            Assert.Equal(listStatus, listResponse.StatusCode);
+            if (listStatus == HttpStatusCode.OK)
+                Assert.Empty((await listResponse.Content.ReadFromJsonAsync<JsonElement[]>())!);
             Assert.Equal(status, (await client.GetAsync($"{path}/{id}")).StatusCode);
             Assert.Equal(status, (await client.PostAsJsonAsync(path, request)).StatusCode);
             Assert.Equal(status, (await client.PutAsJsonAsync($"{path}/{id}", request)).StatusCode);

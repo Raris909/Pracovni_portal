@@ -12,7 +12,7 @@ public interface ICandidateProfileRepository
 
     Task<CandidateExperienceResponse?> GetExperienceAsync(Guid userId, Guid experienceId, CancellationToken cancellationToken);
 
-    Task<CandidateExperienceResponse> AddExperienceAsync(Guid userId, CandidateExperienceRequest request, CancellationToken cancellationToken);
+    Task<CandidateExperienceResponse?> AddExperienceAsync(Guid userId, CandidateExperienceRequest request, CancellationToken cancellationToken);
 
     Task<CandidateExperienceResponse?> UpdateExperienceAsync(Guid userId, Guid experienceId, CandidateExperienceRequest request, CancellationToken cancellationToken);
 
@@ -22,7 +22,7 @@ public interface ICandidateProfileRepository
 
     Task<CandidateEducationResponse?> GetEducationByIdAsync(Guid userId, Guid educationId, CancellationToken cancellationToken);
 
-    Task<CandidateEducationResponse> AddEducationAsync(Guid userId, CandidateEducationRequest request, CancellationToken cancellationToken);
+    Task<CandidateEducationResponse?> AddEducationAsync(Guid userId, CandidateEducationRequest request, CancellationToken cancellationToken);
 
     Task<CandidateEducationResponse?> UpdateEducationAsync(Guid userId, Guid educationId, CandidateEducationRequest request, CancellationToken cancellationToken);
 
