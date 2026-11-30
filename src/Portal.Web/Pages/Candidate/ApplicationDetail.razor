@@ -5,6 +5,7 @@
 @using Portal.Contracts.Auth
 @using Portal.Contracts.Recruitment
 @using Portal.Web.Services
+@using Portal.Web.Components
 @inject Portal.Web.Services.AuthSession Session
 @inject HttpClient Http
 @inject NavigationManager Navigation
@@ -47,7 +48,8 @@ else if (application is not null)
 
         <ul>
             <li><strong>Odesláno:</strong> @application.SubmittedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</li>
-            <li><strong>Poslední aktualizace:</strong> @application.UpdatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</li>
+            <li><strong>Poslední aktualizace:</strong> @application.UpdatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")
+            </li>
         </ul>
 
         <div class="actions">
@@ -99,14 +101,17 @@ else if (application is not null)
 
                         @if (stage.Kind == RecruitmentStageKinds.Interview)
                         {
-                            <InterviewBookingSection ApplicationId="application.Id"
-                                                     Stage="stage"
+                            <InterviewBookingSection ApplicationId="application.Id" Stage="stage"
                                                      ApplicationStatus="application.Status" />
                         }
                     </div>
                 }
             </div>
         }
+    </article>
+
+    <article>
+        <ApplicationChatSection ApplicationId="application.Id" />
     </article>
 
     @if (!string.IsNullOrWhiteSpace(application.CoverMessage))
@@ -172,67 +177,70 @@ else if (application is not null)
                 <dd>@application.ProfileSnapshot.Headline</dd>
             }
 
-            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.City) || !string.IsNullOrWhiteSpace(application.ProfileSnapshot.CountryCode))
+            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.City) ||
+        !string.IsNullOrWhiteSpace(application.ProfileSnapshot.CountryCode))
             {
                 <dt>Lokalita</dt>
-                <dd>@string.Join(", ", new[] { application.ProfileSnapshot.City, application.ProfileSnapshot.CountryCode }.Where(x => !string.IsNullOrWhiteSpace(x)))</dd>
+                <dd>@string.Join(", ", new[] { application.ProfileSnapshot.City, application.ProfileSnapshot.CountryCode
+            }.Where(x => !string.IsNullOrWhiteSpace(x)))</dd>
+                }
+            </dl>
+
+            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Summary))
+            {
+                <h3>Shrnutí</h3>
+                <p style="white-space: pre-line;">@application.ProfileSnapshot.Summary</p>
             }
-        </dl>
 
-        @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Summary))
-        {
-            <h3>Shrnutí</h3>
-            <p style="white-space: pre-line;">@application.ProfileSnapshot.Summary</p>
-        }
+            @if (application.ProfileSnapshot.Skills.Count > 0)
+            {
+                <h3>Dovednosti</h3>
+                <div class="skill-tags">
+                    @foreach (var skill in application.ProfileSnapshot.Skills)
+                    {
+                        <span class="badge badge-info">@skill</span>
+                    }
+                </div>
+            }
 
-        @if (application.ProfileSnapshot.Skills.Count > 0)
-        {
-            <h3>Dovednosti</h3>
-            <div class="skill-tags">
-                @foreach (var skill in application.ProfileSnapshot.Skills)
-                {
-                    <span class="badge badge-info">@skill</span>
-                }
-            </div>
-        }
+            @if (application.ProfileSnapshot.Experiences.Count > 0)
+            {
+                <h3>Pracovní zkušenosti</h3>
+                <ul>
+                    @foreach (var exp in application.ProfileSnapshot.Experiences)
+                    {
+                        <li>
+                            <strong>@exp.Position</strong> – @exp.Employer
+                            (@exp.StartDate.ToString("MM/yyyy") – @(exp.EndDate?.ToString("MM/yyyy") ?? "současnost"))
+                            @if (!string.IsNullOrWhiteSpace(exp.Description))
+                            {
+                                <p style="white-space: pre-line;">@exp.Description</p>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
 
-        @if (application.ProfileSnapshot.Experiences.Count > 0)
-        {
-            <h3>Pracovní zkušenosti</h3>
-            <ul>
-                @foreach (var exp in application.ProfileSnapshot.Experiences)
-                {
-                    <li>
-                        <strong>@exp.Position</strong> – @exp.Employer
-                        (@exp.StartDate.ToString("MM/yyyy") – @(exp.EndDate?.ToString("MM/yyyy") ?? "současnost"))
-                        @if (!string.IsNullOrWhiteSpace(exp.Description))
-                        {
-                            <p style="white-space: pre-line;">@exp.Description</p>
+            @if (application.ProfileSnapshot.Education.Count > 0)
+            {
+                <h3>Vzdělání</h3>
+                <ul>
+                    @foreach (var edu in application.ProfileSnapshot.Education)
+                    {
+                        <li>
+                            <strong>@edu.School</strong>
+                            @if (!string.IsNullOrWhiteSpace(edu.Degree) || !string.IsNullOrWhiteSpace(edu.FieldOfStudy))
+                            {
+                                <span> – @string.Join(", ", new[] { edu.Degree, edu.FieldOfStudy }.Where(x =>
+                                                                                        !string.IsNullOrWhiteSpace(x)))</span>
+                                }
+                                (@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost"))
+                            </li>
                         }
-                    </li>
+                    </ul>
                 }
-            </ul>
+            </article>
         }
-
-        @if (application.ProfileSnapshot.Education.Count > 0)
-        {
-            <h3>Vzdělání</h3>
-            <ul>
-                @foreach (var edu in application.ProfileSnapshot.Education)
-                {
-                    <li>
-                        <strong>@edu.School</strong>
-                        @if (!string.IsNullOrWhiteSpace(edu.Degree) || !string.IsNullOrWhiteSpace(edu.FieldOfStudy))
-                        {
-                            <span> – @string.Join(", ", new[] { edu.Degree, edu.FieldOfStudy }.Where(x => !string.IsNullOrWhiteSpace(x)))</span>
-                        }
-                        (@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost"))
-                    </li>
-                }
-            </ul>
-        }
-    </article>
-}
 
 @code {
     [Parameter] public Guid ApplicationId { get; set; }
