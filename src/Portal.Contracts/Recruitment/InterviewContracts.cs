@@ -82,7 +82,7 @@ public sealed record CreateInterviewBookingRequest(
 /// Enforces DB constraint: <c>(status = 'cancelled') = (cancelled_at IS NOT NULL)</c>.
 /// </summary>
 public sealed record UpdateInterviewBookingStatusRequest(
-    [property: Required] string Status,
+    [Required] string Status,
     DateTimeOffset? CancelledAt = null) : IValidatableObject
 {
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

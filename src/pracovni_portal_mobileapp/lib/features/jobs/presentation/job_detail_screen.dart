@@ -1,0 +1,265 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/network/api_client.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../shared/widgets/state_views.dart';
+import '../../applications/data/application_repository.dart';
+import '../../chat/data/chat_repository.dart';
+import '../../profile/data/profile_repository.dart';
+import '../domain/job_offer_model.dart';
+import 'jobs_feed_controller.dart';
+
+class JobDetailScreen extends ConsumerWidget {
+  const JobDetailScreen({super.key, required this.jobId});
+
+  final String jobId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final jobAsync = ref.watch(jobDetailProvider(jobId));
+    final applications = ref.watch(myApplicationsProvider).valueOrNull;
+    final existing = applications?.where((a) => a.jobOfferId == jobId).firstOrNull;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Detail pozice')),
+      body: jobAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(jobDetailProvider(jobId))),
+        data: (job) => _JobBody(job: job),
+      ),
+      bottomNavigationBar: jobAsync.hasValue
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: existing != null
+                    ? OutlinedButton.icon(
+                        icon: const Icon(Icons.assignment_turned_in_outlined),
+                        label: const Text('Již přihlášeno – zobrazit přihlášku'),
+                        onPressed: () => context.go('/applications/${existing.id}'),
+                      )
+                    : FilledButton.icon(
+                        icon: const Icon(Icons.send),
+                        label: const Text('Odpovědět na nabídku'),
+                        onPressed: () => _showApplySheet(context, jobAsync.requireValue),
+                      ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  void _showApplySheet(BuildContext context, JobOfferDetail job) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ApplySheet(job: job, parentContext: context),
+    );
+  }
+}
+
+class _JobBody extends StatelessWidget {
+  const _JobBody({required this.job});
+
+  final JobOfferDetail job;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(job.title, style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 4),
+        Text(job.company.name, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            if (job.location != null && job.location!.isNotEmpty)
+              Chip(avatar: const Icon(Icons.place_outlined, size: 18), label: Text(job.location!)),
+            Chip(label: Text(job.workMode.label)),
+            Chip(label: Text(job.employmentType.label)),
+            Chip(
+                avatar: const Icon(Icons.payments_outlined, size: 18),
+                label: Text(job.formattedSalary)),
+          ],
+        ),
+        if (job.applicationDeadline != null) ...[
+          const SizedBox(height: 8),
+          Text('Přihlášky do ${formatDate(job.applicationDeadline!)}',
+              style: theme.textTheme.bodySmall),
+        ],
+        const SectionHeader('Popis pozice'),
+        Text(job.description),
+        if (job.requirements.trim().isNotEmpty) ...[
+          const SectionHeader('Požadavky'),
+          Text(job.requirements),
+        ],
+        const SectionHeader('O firmě'),
+        if (job.company.description != null && job.company.description!.isNotEmpty)
+          Text(job.company.description!),
+        if (job.company.address != null && job.company.address!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              const Icon(Icons.business_outlined, size: 18),
+              const SizedBox(width: 6),
+              Expanded(child: Text(job.company.address!)),
+            ]),
+          ),
+        if (job.company.websiteUrl != null && job.company.websiteUrl!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(children: [
+              const Icon(Icons.language, size: 18),
+              const SizedBox(width: 6),
+              Expanded(child: SelectableText(job.company.websiteUrl!)),
+            ]),
+          ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+}
+
+class _ApplySheet extends ConsumerStatefulWidget {
+  const _ApplySheet({required this.job, required this.parentContext});
+
+  final JobOfferDetail job;
+  final BuildContext parentContext;
+
+  @override
+  ConsumerState<_ApplySheet> createState() => _ApplySheetState();
+}
+
+class _ApplySheetState extends ConsumerState<_ApplySheet> {
+  final _message = TextEditingController();
+  final Set<String> _selected = {};
+  bool _selectionInitialised = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final id = await ref.read(applicationRepositoryProvider).submitApplication(
+            jobOfferId: widget.job.id,
+            coverMessage: _message.text,
+            documentIds: _selected.toList(),
+          );
+                ref
+        ..invalidate(myApplicationsProvider)
+        ..invalidate(conversationsProvider);
+      if (!mounted) return;
+      Navigator.pop(context);
+      if (widget.parentContext.mounted) {
+        showSnack(widget.parentContext, 'Přihláška byla odeslána.');
+        widget.parentContext.go('/applications/$id');
+      }
+    } on ApiException catch (e) {
+      setState(() => _error = switch (e.statusCode) {
+            409 => 'Na tuto nabídku jste se již přihlásili.',
+            404 => 'Nabídka už není otevřená pro přihlášky.',
+            _ => e.message,
+          });
+      if (e.isConflict) ref.invalidate(myApplicationsProvider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final docs = ref.watch(documentsProvider);
+
+    // Pre-select the current CV once documents are loaded.
+    docs.whenData((list) {
+      if (!_selectionInitialised) {
+        _selectionInitialised = true;
+        _selected.addAll(list.where((d) => d.isCurrentCv).map((d) => d.id));
+      }
+    });
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Přihláška na pozici', style: theme.textTheme.titleLarge),
+            Text(widget.job.title, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _message,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Průvodní zpráva (nepovinné)',
+                alignLabelWithHint: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('Přiložené dokumenty', style: theme.textTheme.titleSmall),
+            docs.when(
+              loading: () => const Padding(
+                  padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+              error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(documentsProvider)),
+              data: (list) => list.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                          'Zatím nemáte nahrané žádné CV. Přihlášku můžete odeslat i bez něj, '
+                          'ale doporučujeme ho nejdřív nahrát v profilu.'),
+                    )
+                  : Column(children: [
+                      for (final d in list)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _selected.contains(d.id),
+                          onChanged: (v) => setState(
+                              () => v == true ? _selected.add(d.id) : _selected.remove(d.id)),
+                          title: Text(d.originalFilename),
+                          subtitle: Text(
+                              '${d.isCurrentCv ? 'Aktuální CV • ' : ''}${formatDate(d.createdAt)}'),
+                        ),
+                    ]),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Firma uvidí snímek vašeho profilu (údaje, praxi, vzdělání) a vybrané dokumenty. '
+              'Pokud nevyberete nic, přiloží se aktuální CV z profilu.',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: _busy
+                  ? const SizedBox(
+                      height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Odeslat přihlášku'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
