@@ -36,8 +36,9 @@ else
         <hr />
     }
 
-    <div>
-        <p><a href="@($"company/{selectedCompanyId}/jobs/new")">+ Vytvořit novou pozici</a></p>
+    <div class="actions" style="margin-bottom: 1rem;">
+        <a href="@($"company/{selectedCompanyId}/jobs/new")">+ Vytvořit novou pozici</a>
+        <a class="btn-secondary" href="@($"company/{selectedCompanyId}/applications")">Všichni uchazeči firmy</a>
     </div>
 
     @if (error is not null)
@@ -59,6 +60,7 @@ else
                     <th>Úvazek</th>
                     <th>Stav</th>
                     <th>Vytvořeno</th>
+                    <th>Nábor</th>
                     <th>Akce</th>
                 </tr>
             </thead>
@@ -72,22 +74,28 @@ else
                         <td>@GetStatusLabel(job.Status)</td>
                         <td>@job.CreatedAt.ToString("d.M.yyyy")</td>
                         <td class="actions">
-                            @if (job.Status == JobOfferStatuses.Draft)
-                            {
-                                <a class="btn-secondary" href="@($"company/{selectedCompanyId}/jobs/edit/{job.Id}")">Upravit</a>
-                                <button type="button" disabled="@busy" @onclick="() => PublishAsync(job.Id)">Publikovat</button>
-                            }
-                            else if (job.Status == JobOfferStatuses.Published)
-                            {
-                                <button type="button" disabled="@busy" @onclick="() => CloseAsync(job.Id)">Uzavřít</button>
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+                            <a class="btn-secondary"
+                               href="@($"company/{selectedCompanyId}/jobs/{job.Id}/applications")">Uchazeči</a>
+                            <a class="btn-secondary" href="@($"company/{selectedCompanyId}/jobs/{job.Id}/recruitment")">Náborová
+                                kola</a>
+                            </td>
+                            <td class="actions">
+                                @if (job.Status == JobOfferStatuses.Draft)
+                                {
+                                    <a class="btn-secondary" href="@($"company/{selectedCompanyId}/jobs/edit/{job.Id}")">Upravit</a>
+                                    <button type="button" disabled="@busy" @onclick="() => PublishAsync(job.Id)">Publikovat</button>
+                                }
+                                else if (job.Status == JobOfferStatuses.Published)
+                                {
+                                    <button type="button" disabled="@busy" @onclick="() => CloseAsync(job.Id)">Uzavřít</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
     }
-}
 
 @code {
     [Parameter] public Guid? CompanyId { get; set; }
@@ -109,15 +117,30 @@ else
 
         try
         {
-            companies = await Http.GetFromJsonAsync<List<CompanyMembershipResponse>>("api/companies");
-            if (companies is { Count: > 0 })
+            using var response = await Http.GetAsync("api/companies");
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                var target = CompanyId.HasValue
-                    ? companies.FirstOrDefault(c => c.Company.Id == CompanyId.Value) ?? companies[0]
-                    : companies[0];
+                Session.Logout();
+                Navigation.NavigateTo("login");
+                return;
+            }
 
-                selectedCompanyId = target.Company.Id;
-                await LoadJobsAsync();
+            if (response.IsSuccessStatusCode)
+            {
+                companies = await response.Content.ReadFromJsonAsync<List<CompanyMembershipResponse>>();
+                if (companies is { Count: > 0 })
+                {
+                    var target = CompanyId.HasValue
+                        ? companies.FirstOrDefault(c => c.Company.Id == CompanyId.Value) ?? companies[0]
+                        : companies[0];
+
+                    selectedCompanyId = target.Company.Id;
+                    await LoadJobsAsync();
+                }
+            }
+            else
+            {
+                error = "Nepodařilo se načíst firmy.";
             }
         }
         catch (HttpRequestException)
@@ -144,8 +167,22 @@ else
         error = null;
         try
         {
-            jobs = await
-Http.GetFromJsonAsync<List<JobOfferManagementResponse>>($"api/companies/{selectedCompanyId}/jobs?offset=0&limit=100");
+            using var response = await Http.GetAsync($"api/companies/{selectedCompanyId}/jobs?offset=0&limit=100");
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Session.Logout();
+                Navigation.NavigateTo("login");
+                return;
+            }
+
+            if (response.IsSuccessStatusCode)
+            {
+                jobs = await response.Content.ReadFromJsonAsync<List<JobOfferManagementResponse>>();
+            }
+            else
+            {
+                error = "Nepodařilo se načíst pracovní nabídky.";
+            }
         }
         catch (HttpRequestException)
         {
@@ -160,6 +197,13 @@ Http.GetFromJsonAsync<List<JobOfferManagementResponse>>($"api/companies/{selecte
         try
         {
             using var response = await Http.PostAsync($"api/companies/{selectedCompanyId}/jobs/{jobId}/publish", null);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Session.Logout();
+                Navigation.NavigateTo("login");
+                return;
+            }
+
             if (response.IsSuccessStatusCode)
             {
                 await LoadJobsAsync();
@@ -172,6 +216,10 @@ Http.GetFromJsonAsync<List<JobOfferManagementResponse>>($"api/companies/{selecte
             {
                 error = "Publikování nabídky se nezdařilo.";
             }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
         }
         finally
         {
@@ -186,6 +234,13 @@ Http.GetFromJsonAsync<List<JobOfferManagementResponse>>($"api/companies/{selecte
         try
         {
             using var response = await Http.PostAsync($"api/companies/{selectedCompanyId}/jobs/{jobId}/close", null);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Session.Logout();
+                Navigation.NavigateTo("login");
+                return;
+            }
+
             if (response.IsSuccessStatusCode)
             {
                 await LoadJobsAsync();
@@ -194,6 +249,10 @@ Http.GetFromJsonAsync<List<JobOfferManagementResponse>>($"api/companies/{selecte
             {
                 error = "Uzavření nabídky se nezdařilo.";
             }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
         }
         finally
         {

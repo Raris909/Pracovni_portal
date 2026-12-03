@@ -1,0 +1,813 @@
+@page "/company/{CompanyId:guid}/jobs/{JobId:guid}/recruitment"
+@using System.Net
+@using System.Text.Json
+@using Portal.Contracts.Auth
+@using Portal.Contracts.Companies
+@using Portal.Contracts.Recruitment
+@using Portal.Web.Services
+@inject Portal.Web.Services.AuthSession Session
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Náborová kola a termíny pohovorů</PageTitle>
+
+<div class="actions" style="margin-bottom: 1rem;">
+    <a class="btn-secondary" href="@($"company/{CompanyId}/jobs")">← Zpět na pozice</a>
+    <a class="btn-secondary" href="@($"company/{CompanyId}/jobs/{JobId}/applications")">Uchazeči na pozici →</a>
+</div>
+
+<h1>Náborová kola a pohovorové sloty</h1>
+
+@if (loading)
+{
+    <p>Načítání…</p>
+}
+else
+{
+    @if (error is not null)
+    {
+        <p role="alert">@error</p>
+    }
+    @if (successMessage is not null)
+    {
+        <p role="status" style="color: green;">@successMessage</p>
+    }
+
+    <section>
+        <h2>1. Náborová kola pozice</h2>
+
+        @if (stages.Count == 0)
+        {
+            <p>Tato pozice zatím nemá definovaná žádná náborová kola.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Pořadí</th>
+                        <th>Název kola</th>
+                        <th>Typ</th>
+                        <th>Popis</th>
+                        <th>Řazení</th>
+                        <th>Akce</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < stages.Count; i++)
+                    {
+                        var stage = stages[i];
+                        var index = i;
+                        <tr>
+                            <td><strong>@stage.Position.</strong></td>
+                            <td>@stage.Name</td>
+                            <td>@ApplicationDisplayHelpers.GetStageKindLabel(stage.Kind)</td>
+                            <td>@(string.IsNullOrWhiteSpace(stage.Description) ? "—" : stage.Description)</td>
+                            <td class="actions">
+                                <button type="button" disabled="@(busy || index == 0)" @onclick="() => MoveStageAsync(index, -1)"
+                                        title="Posunout nahoru">↑</button>
+                                <button type="button" disabled="@(busy || index == stages.Count - 1)"
+                                        @onclick="() => MoveStageAsync(index, 1)" title="Posunout dolů">↓</button>
+                            </td>
+                            <td class="actions">
+                                @if (stage.Kind == RecruitmentStageKinds.Interview)
+                                {
+                                    <button type="button" disabled="@busy" @onclick="() => SelectStageForSlotsAsync(stage.Id)">Termíny
+                                        pohovorů</button>
+                                    }
+                                    <button type="button" disabled="@busy" @onclick="() => StartEditStage(stage)">Upravit</button>
+                                    <button type="button" disabled="@busy" @onclick="() => DeleteStageAsync(stage.Id)">Smazat</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <h3>@(editingStageId.HasValue ? "Upravit náborové kolo" : "Přidat náborové kolo")</h3>
+            <EditForm Model="stageForm" OnValidSubmit="SaveStageAsync">
+                <DataAnnotationsValidator />
+
+                <div>
+                    <label for="stage-name">Název kola</label>
+                    <InputText @bind-Value="stageForm.Name" id="stage-name" placeholder="např. Technický pohovor" />
+                </div>
+
+                <div>
+                    <label for="stage-kind">Typ kola</label>
+                    <InputSelect @bind-Value="stageForm.Kind" id="stage-kind">
+                        @foreach (var kind in RecruitmentStageKinds.All)
+                        {
+                            <option value="@kind">@ApplicationDisplayHelpers.GetStageKindLabel(kind)</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div>
+                    <label for="stage-desc">Popis kola</label>
+                    <InputTextArea @bind-Value="stageForm.Description" id="stage-desc" rows="3" />
+                </div>
+
+                <div class="actions">
+                    <button type="submit" disabled="@busy">
+                        @(editingStageId.HasValue ? "Uložit změny kola" : "Přidat kolo")
+                    </button>
+                    @if (editingStageId.HasValue)
+                    {
+                        <button type="button" disabled="@busy" @onclick="CancelEditStage">Zrušit</button>
+                    }
+                </div>
+
+                <ValidationSummary />
+            </EditForm>
+        </section>
+
+        <hr />
+
+        <section>
+            <h2>2. Pohovorové sloty (termíny)</h2>
+
+            @if (InterviewStages.Count == 0)
+            {
+                <p>Pohovorové sloty lze vypisovat pouze pro kola typu <strong>Pohovor</strong>. Nejprve takové kolo vytvořte v sekci
+                    výše.</p>
+                }
+        else
+                {
+                    <div>
+                        <label for="slot-stage-select">Vyberte kolo pohovoru:</label>
+                        <select id="slot-stage-select" value="@selectedStageId" @onchange="OnSelectedStageChanged">
+                            @foreach (var s in InterviewStages)
+                            {
+                                <option value="@s.Id">@s.Position. @s.Name</option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (selectedStageId != Guid.Empty)
+                    {
+                        @if (loadingSlots)
+                        {
+                            <p>Načítání termínů…</p>
+                        }
+                        else if (slots.Count == 0)
+                        {
+                            <p>Pro toto kolo pohovoru zatím nejsou vypsané žádné termíny.</p>
+                        }
+                        else
+                        {
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Začátek</th>
+                                        <th>Konec</th>
+                                        <th>Tazatel (HR)</th>
+                                        <th>Místo / Odkaz</th>
+                                        <th>Stav</th>
+                                        <th>Akce</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var slot in slots)
+                                    {
+                                        <tr>
+                                            <td>@slot.StartsAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</td>
+                                            <td>@slot.EndsAt.ToLocalTime().ToString("HH:mm")</td>
+                                            <td>@GetMemberDisplayName(slot.InterviewerMemberId)</td>
+                                            <td>
+                                                @if (!string.IsNullOrWhiteSpace(slot.Location))
+                                                {
+                                                    <span>@slot.Location</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(slot.MeetingUrl))
+                                                {
+                                                    @if (!string.IsNullOrWhiteSpace(slot.Location))
+                                                    {
+                                                        <span> · </span>
+                                                    }
+                                                    <a href="@slot.MeetingUrl" target="_blank" rel="noopener noreferrer">Online schůzka</a>
+                                                }
+                                                @if (string.IsNullOrWhiteSpace(slot.Location) && string.IsNullOrWhiteSpace(slot.MeetingUrl))
+                                                {
+                                                    <span>—</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                @if (slot.IsBooked)
+                                                {
+                                                    <span class="badge badge-info">Rezervováno</span>
+                                                }
+                                                else if (slot.IsActive)
+                                                {
+                                                    <span class="badge badge-success">Volný</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge badge-muted">Neaktivní</span>
+                                                }
+                                            </td>
+                                            <td class="actions">
+                                                @if (!slot.IsBooked)
+                                                {
+                                                    <button type="button" disabled="@busy" @onclick="() => StartEditSlot(slot)">Upravit</button>
+                                                    @if (slot.IsActive)
+                                                    {
+                                                        <button type="button" disabled="@busy"
+                                                                @onclick="() => DeactivateSlotAsync(slot.Id)">Deaktivovat</button>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <span>Obsazeno uchazečem</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+
+                        <h3>@(editingSlotId.HasValue ? "Upravit pohovorový slot" : "Vypsat nový pohovorový slot")</h3>
+                        @if (activeMembers.Count == 0)
+                        {
+                            <p role="alert">Firma nemá žádné aktivní členy HR týmu, kterým by šlo termín přiřadit.</p>
+                        }
+                        else
+                        {
+                            <form @onsubmit="SaveSlotAsync">
+                                <div>
+                                    <label for="slot-interviewer">Tazatel (HR člen)</label>
+                                    <select id="slot-interviewer" @bind="slotForm.InterviewerMemberId" required>
+                                        @foreach (var m in activeMembers)
+                                        {
+                                            <option value="@m.Id">@m.FirstName @m.LastName (@m.Email)</option>
+                                        }
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label for="slot-date">Datum pohovoru</label>
+                                    <InputDate @bind-Value="slotForm.Date" id="slot-date" />
+                                </div>
+
+                                <div>
+                                    <label for="slot-start-time">Čas začátku</label>
+                                    <input type="time" id="slot-start-time" value="@slotForm.StartTimeText"
+                                           @onchange="e => slotForm.StartTimeText = e.Value?.ToString() ?? string.Empty" required />
+                                </div>
+
+                                <div>
+                                    <label for="slot-end-time">Čas konce</label>
+                                    <input type="time" id="slot-end-time" value="@slotForm.EndTimeText"
+                                           @onchange="e => slotForm.EndTimeText = e.Value?.ToString() ?? string.Empty" required />
+                                </div>
+
+                                <div>
+                                    <label for="slot-location">Místo konání (kancelář / adresa)</label>
+                                    <InputText @bind-Value="slotForm.Location" id="slot-location" placeholder="např. Praha 1, zasedačka B" />
+                                </div>
+
+                                <div>
+                                    <label for="slot-url">Odkaz na online pohovor (https://...)</label>
+                                    <InputText @bind-Value="slotForm.MeetingUrl" id="slot-url" placeholder="https://meet.google.com/..." />
+                                </div>
+
+                                @if (editingSlotId.HasValue)
+                                {
+                                    <label style="display: flex; gap: .5rem; align-items: center; font-weight: normal;">
+                                        <input type="checkbox" @bind="slotForm.IsActive" style="width: auto;" />
+                                        Slot je aktivní (viditelný pro rezervaci)
+                                    </label>
+                                }
+
+                                <div class="actions">
+                                    <button type="submit" disabled="@busy">
+                                        @(editingSlotId.HasValue ? "Uložit změny slotu" : "Vytvořit slot")
+                                    </button>
+                                    @if (editingSlotId.HasValue)
+                                    {
+                                        <button type="button" disabled="@busy" @onclick="CancelEditSlot">Zrušit</button>
+                                    }
+                                </div>
+                            </form>
+                        }
+                    }
+                }
+            </section>
+        }
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid JobId { get; set; }
+
+    private List<RecruitmentStageResponse> stages = [];
+    private List<CompanyMemberResponse> members = [];
+    private List<CompanyMemberResponse> activeMembers = [];
+    private List<InterviewSlotResponse> slots = [];
+
+    private IReadOnlyList<RecruitmentStageResponse> InterviewStages =>
+        stages.Where(s => s.Kind == RecruitmentStageKinds.Interview).ToList();
+
+    private StageFormModel stageForm = new();
+    private Guid? editingStageId;
+
+    private Guid selectedStageId;
+    private SlotFormModel slotForm = new();
+    private Guid? editingSlotId;
+
+    private bool loading = true;
+    private bool loadingSlots;
+    private bool busy;
+    private string? error;
+    private string? successMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.User is null || Session.User.Role != UserRoles.Company)
+        {
+            Navigation.NavigateTo("login");
+            return;
+        }
+
+        await LoadInitialDataAsync();
+    }
+
+    private async Task LoadInitialDataAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            await LoadMembersAsync();
+            await LoadStagesAsync();
+            await SyncSelectedInterviewStageAsync();
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SyncSelectedInterviewStageAsync()
+    {
+        var interviewStages = InterviewStages;
+        if (interviewStages.Count == 0)
+        {
+            selectedStageId = Guid.Empty;
+            slots = [];
+            return;
+        }
+
+        if (selectedStageId == Guid.Empty || interviewStages.All(s => s.Id != selectedStageId))
+        {
+            selectedStageId = interviewStages[0].Id;
+            CancelEditSlot();
+        }
+
+        await LoadSlotsAsync();
+    }
+
+    private async Task LoadMembersAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"api/companies/{CompanyId}/members");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                members = await response.Content.ReadFromJsonAsync<List<CompanyMemberResponse>>() ?? [];
+                activeMembers = members.Where(m => m.IsActive).ToList();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Nepodařilo se načíst členy HR týmu.";
+        }
+    }
+
+    private async Task LoadStagesAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"api/companies/{CompanyId}/jobs/{JobId}/stages");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                stages = (await response.Content.ReadFromJsonAsync<List<RecruitmentStageResponse>>() ?? [])
+                    .OrderBy(s => s.Position)
+                    .ToList();
+            }
+            else
+            {
+                error = "Nepodařilo se načíst náborová kola pozice.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+    }
+
+    private void StartEditStage(RecruitmentStageResponse stage)
+    {
+        editingStageId = stage.Id;
+        stageForm = new StageFormModel
+        {
+            Name = stage.Name,
+            Kind = stage.Kind,
+            Position = stage.Position,
+            Description = stage.Description
+        };
+    }
+
+    private void CancelEditStage()
+    {
+        editingStageId = null;
+        stageForm = new StageFormModel();
+    }
+
+    private async Task SaveStageAsync()
+    {
+        if (string.IsNullOrWhiteSpace(stageForm.Name))
+        {
+            error = "Zadejte název náborového kola.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            var position = editingStageId.HasValue
+                ? stageForm.Position
+                : (stages.Count == 0 ? 1 : stages.Max(s => s.Position) + 1);
+
+            var request = new UpsertRecruitmentStageRequest(
+                stageForm.Name.Trim(),
+                stageForm.Kind,
+                position,
+                string.IsNullOrWhiteSpace(stageForm.Description) ? null : stageForm.Description.Trim());
+
+            using var response = editingStageId.HasValue
+                ? await Http.PutAsJsonAsync($"api/companies/{CompanyId}/jobs/{JobId}/stages/{editingStageId}", request)
+                : await Http.PostAsJsonAsync($"api/companies/{CompanyId}/jobs/{JobId}/stages", request);
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadStagesAsync();
+                CancelEditStage();
+                await SyncSelectedInterviewStageAsync();
+                successMessage = "Náborové kolo bylo uloženo.";
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Uložení náborového kola selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeleteStageAsync(Guid stageId)
+    {
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/companies/{CompanyId}/jobs/{JobId}/stages/{stageId}");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                if (editingStageId == stageId)
+                    CancelEditStage();
+
+                await LoadStagesAsync();
+                await SyncSelectedInterviewStageAsync();
+                successMessage = "Náborové kolo bylo odstraněno.";
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Smazání náborového kola selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task MoveStageAsync(int currentIndex, int direction)
+    {
+        var newIndex = currentIndex + direction;
+        if (newIndex < 0 || newIndex >= stages.Count)
+            return;
+
+        var reordered = new List<RecruitmentStageResponse>(stages);
+        (reordered[currentIndex], reordered[newIndex]) = (reordered[newIndex], reordered[currentIndex]);
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            var request = new ReorderRecruitmentStagesRequest(reordered.Select(s => s.Id).ToList());
+            using var response = await Http.PutAsJsonAsync($"api/companies/{CompanyId}/jobs/{JobId}/stages/order", request);
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                stages = (await response.Content.ReadFromJsonAsync<List<RecruitmentStageResponse>>() ?? [])
+                    .OrderBy(s => s.Position)
+                    .ToList();
+                successMessage = "Pořadí náborových kol bylo aktualizováno.";
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Změna pořadí kol selhala.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SelectStageForSlotsAsync(Guid stageId)
+    {
+        selectedStageId = stageId;
+        CancelEditSlot();
+        await LoadSlotsAsync();
+    }
+
+    private async Task OnSelectedStageChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id))
+        {
+            await SelectStageForSlotsAsync(id);
+        }
+    }
+
+    private async Task LoadSlotsAsync()
+    {
+        if (selectedStageId == Guid.Empty)
+            return;
+
+        loadingSlots = true;
+        try
+        {
+            using var response = await Http.GetAsync(
+                $"api/companies/{CompanyId}/jobs/{JobId}/stages/{selectedStageId}/slots");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                slots = (await response.Content.ReadFromJsonAsync<List<InterviewSlotResponse>>() ?? [])
+                    .OrderBy(s => s.StartsAt)
+                    .ToList();
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Nepodařilo se načíst pohovorové sloty.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            loadingSlots = false;
+        }
+    }
+
+    private void StartEditSlot(InterviewSlotResponse slot)
+    {
+        editingSlotId = slot.Id;
+        var localStart = slot.StartsAt.ToLocalTime();
+        var localEnd = slot.EndsAt.ToLocalTime();
+        slotForm = new SlotFormModel
+        {
+            InterviewerMemberId = slot.InterviewerMemberId,
+            Date = DateOnly.FromDateTime(localStart.DateTime),
+            StartTimeText = localStart.ToString("HH:mm"),
+            EndTimeText = localEnd.ToString("HH:mm"),
+            Location = slot.Location,
+            MeetingUrl = slot.MeetingUrl,
+            IsActive = slot.IsActive
+        };
+    }
+
+    private void CancelEditSlot()
+    {
+        editingSlotId = null;
+        ResetSlotForm();
+    }
+
+    private void ResetSlotForm()
+    {
+        var currentMember = activeMembers.FirstOrDefault(m => m.UserId == Session.User?.Id)
+            ?? activeMembers.FirstOrDefault();
+
+        slotForm = new SlotFormModel
+        {
+            InterviewerMemberId = currentMember?.Id ?? Guid.Empty,
+            Date = DateOnly.FromDateTime(DateTime.Today.AddDays(1)),
+            StartTimeText = "09:00",
+            EndTimeText = "09:45",
+            IsActive = true
+        };
+    }
+
+    private async Task SaveSlotAsync()
+    {
+        if (selectedStageId == Guid.Empty)
+            return;
+
+        if (slotForm.InterviewerMemberId == Guid.Empty)
+        {
+            error = "Vyberte tazatele z týmu firmy.";
+            return;
+        }
+
+        if (!TimeOnly.TryParse(slotForm.StartTimeText, out var startTime)
+            || !TimeOnly.TryParse(slotForm.EndTimeText, out var endTime))
+        {
+            error = "Zadejte platný čas začátku a konce pohovoru.";
+            return;
+        }
+
+        if (endTime <= startTime)
+        {
+            error = "Čas konce pohovoru musí být později než čas začátku.";
+            return;
+        }
+
+        var localStart = slotForm.Date.ToDateTime(startTime, DateTimeKind.Local);
+        var localEnd = slotForm.Date.ToDateTime(endTime, DateTimeKind.Local);
+
+        var request = new UpsertInterviewSlotRequest(
+            slotForm.InterviewerMemberId,
+            new DateTimeOffset(localStart),
+            new DateTimeOffset(localEnd),
+            string.IsNullOrWhiteSpace(slotForm.Location) ? null : slotForm.Location.Trim(),
+            string.IsNullOrWhiteSpace(slotForm.MeetingUrl) ? null : slotForm.MeetingUrl.Trim(),
+            editingSlotId.HasValue ? slotForm.IsActive : true);
+
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = editingSlotId.HasValue
+                ? await Http.PutAsJsonAsync(
+                    $"api/companies/{CompanyId}/jobs/{JobId}/stages/{selectedStageId}/slots/{editingSlotId}", request)
+                : await Http.PostAsJsonAsync(
+                    $"api/companies/{CompanyId}/jobs/{JobId}/stages/{selectedStageId}/slots", request);
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                CancelEditSlot();
+                await LoadSlotsAsync();
+                successMessage = "Pohovorový slot byl uložen.";
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Uložení pohovorového slotu selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DeactivateSlotAsync(Guid slotId)
+    {
+        busy = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.DeleteAsync(
+                $"api/companies/{CompanyId}/jobs/{JobId}/stages/{selectedStageId}/slots/{slotId}");
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                if (editingSlotId == slotId)
+                    CancelEditSlot();
+
+                await LoadSlotsAsync();
+                successMessage = "Pohovorový slot byl deaktivován.";
+            }
+            else
+            {
+                error = await ReadProblemTitleAsync(response, "Deaktivace pohovorového slotu selhala.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string GetMemberDisplayName(Guid memberId)
+    {
+        var member = members.FirstOrDefault(m => m.Id == memberId);
+        return member is null ? memberId.ToString()[..8] : $"{member.FirstName} {member.LastName}";
+    }
+
+    private static async Task<string> ReadProblemTitleAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            if (doc.RootElement.TryGetProperty("title", out var titleProp)
+                && titleProp.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(titleProp.GetString()))
+            {
+                return titleProp.GetString()!;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return fallback;
+    }
+
+    private bool HandleUnauthorized(HttpStatusCode statusCode)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+            return false;
+
+        Session.Logout();
+        Navigation.NavigateTo("login");
+        return true;
+    }
+
+    private sealed class StageFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Zadejte název kola.")]
+        public string Name { get; set; } = "";
+        public string Kind { get; set; } = RecruitmentStageKinds.Interview;
+        public int Position { get; set; } = 1;
+        public string? Description { get; set; }
+    }
+
+    private sealed class SlotFormModel
+    {
+        public Guid InterviewerMemberId { get; set; }
+        public DateOnly Date { get; set; } = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+        public string StartTimeText { get; set; } = "09:00";
+        public string EndTimeText { get; set; } = "09:45";
+        public string? Location { get; set; }
+        public string? MeetingUrl { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+}
