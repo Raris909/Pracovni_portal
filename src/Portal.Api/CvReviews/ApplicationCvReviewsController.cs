@@ -108,10 +108,10 @@ public sealed class ApplicationCvReviewsController : ControllerBase
                 null,
                 errorMessage,
                 null,
-                cancellationToken);
+                CancellationToken.None);
         }
 
-        var updated = await _reviewRepo.GetApplicationReviewByIdAsync(companyId, applicationId, review.Id, cancellationToken);
+        var updated = await _reviewRepo.GetApplicationReviewByIdAsync(companyId, applicationId, review.Id, CancellationToken.None);
         return Ok(updated ?? review);
     }
 

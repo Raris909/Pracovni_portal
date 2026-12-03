@@ -100,10 +100,10 @@ public sealed class CandidateCvReviewsController : ControllerBase
                 null,
                 errorMessage,
                 null,
-                cancellationToken);
+                CancellationToken.None);
         }
 
-        var updated = await _reviewRepo.GetCandidateReviewByIdAsync(review.Id, userId, cancellationToken);
+        var updated = await _reviewRepo.GetCandidateReviewByIdAsync(review.Id, userId, CancellationToken.None);
         return Ok(updated ?? review);
     }
 

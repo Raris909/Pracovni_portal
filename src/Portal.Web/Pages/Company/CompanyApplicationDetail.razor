@@ -5,6 +5,8 @@
 @using Portal.Contracts.Applications
 @using Portal.Contracts.Auth
 @using Portal.Contracts.Companies
+@using Portal.Contracts.CvReviews
+@using Portal.Contracts.Profiles
 @using Portal.Contracts.Recruitment
 @using Portal.Web.Services
 @inject Portal.Web.Services.AuthSession Session
@@ -96,283 +98,453 @@ else
                             <hr />
 
                             <section>
-                                <h2>Náborová kola a hodnocení kandidáta</h2>
+                                <h2>AI analýza shody s pracovní nabídkou</h2>
 
-                                @if (jobStages.Count == 0)
+                                @{
+                                    var attachedCvs = application.AttachedDocuments
+                                        .Where(d => d.Kind == CandidateDocumentKinds.Cv)
+                                        .ToList();
+                                }
+
+                                @if (attachedCvs.Count == 0)
                                 {
-                                    <p>
-                                        Pro tuto pozici zatím nejsou definována žádná náborová kola.
-                                        <a href="@($"company/{CompanyId}/jobs/{application.JobOfferId}/recruitment")">Vytvořit náborová kola</a>
-                                    </p>
+                                    <p class="muted-text">Uchazeč k této přihlášce nepřiložil žádný životopis (CV), nelze spustit AI analýzu shody.</p>
                                 }
                                 else
                                 {
-                                    @foreach (var jobStage in jobStages)
-                                    {
-                                        var assigned = assignedStages.FirstOrDefault(s => s.StageId == jobStage.Id);
-                                        var stageEvaluations = evaluationsByStage.GetValueOrDefault(jobStage.Id) ?? [];
-                                        var evalForm = GetOrCreateEvaluationForm(jobStage.Id);
-
-                                        <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
-                                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
-                                                <div>
-                                                    <h3 style="margin: 0;">
-                                                        @jobStage.Position. @jobStage.Name
-                                                        <small>(@ApplicationDisplayHelpers.GetStageKindLabel(jobStage.Kind))</small>
-                                                    </h3>
-                                                    @if (!string.IsNullOrWhiteSpace(jobStage.Description))
+                                    <div style="display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem;">
+                                        @if (attachedCvs.Count > 1)
+                                        {
+                                            <div>
+                                                <label for="ai-match-doc-select">Životopis k analýze</label>
+                                                <select id="ai-match-doc-select" @bind="selectedAiDocumentId">
+                                                    <option value="">Primární přiložený životopis</option>
+                                                    @foreach (var cv in attachedCvs)
                                                     {
-                                                        <p style="margin: .25rem 0 0 0;">@jobStage.Description</p>
+                                                        <option value="@cv.DocumentId">@cv.OriginalFilename</option>
                                                     }
-                                                </div>
-
-                                                <div>
-                                                    @if (assigned is not null)
-                                                    {
-                                                        <span class="@ApplicationDisplayHelpers.GetStageStatusBadgeClass(assigned.Status)">
-                                                            @ApplicationDisplayHelpers.GetStageStatusLabel(assigned.Status)
-                                                        </span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="badge badge-muted">Nepřiřazeno</span>
-                                                    }
-                                                </div>
+                                                </select>
                                             </div>
+                                        }
 
-                                            @if (assigned is null)
+                                        <button type="button" disabled="@(busy || analyzingAi)" @onclick="RunAiMatchAnalysisAsync">
+                                            @(analyzingAi ? "Spouštím AI analýzu shody…" : "Spustit AI analýzu shody")
+                                        </button>
+                                    </div>
+                                }
+
+                                @if (aiReviews.Count > 0)
+                                {
+                                    <div style="margin-bottom: 1rem;">
+                                        <label for="ai-match-history">Provedené AI analýzy (@aiReviews.Count)</label>
+                                        <select id="ai-match-history" value="@selectedAiReviewId" @onchange="OnSelectedAiReviewChanged">
+                                            @foreach (var item in aiReviews)
                                             {
-                                                @if (!IsApplicationClosed)
-                                                {
-                                                    <div style="margin-top: .75rem;">
-                                                        <button type="button" disabled="@busy" @onclick="() => AssignStageAsync(jobStage.Id)">
-                                                            Zařadit uchazeče do tohoto kola
-                                                        </button>
-                                                    </div>
-                                                }
+                                                <option value="@item.Id">
+                                                    @item.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")
+                                                    — @GetAiReviewStatusLabel(item.Status)
+                                                    @(item.Score.HasValue ? $" (Shoda: {item.Score}/100)" : "")
+                                                </option>
                                             }
-                                            else
-                                            {
-                                                var allowedTransitions = GetAllowedNextStageStatuses(assigned.Status);
+                                        </select>
+                                    </div>
+                                }
 
-                                                <div style="margin-top: .75rem;">
-                                                    @if (assigned.StartedAt.HasValue)
-                                                    {
-                                                        <small>Zahájeno: @assigned.StartedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
-                                                    }
-                                                    @if (assigned.CompletedAt.HasValue)
-                                                    {
-                                                        <small> · Dokončeno: @assigned.CompletedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
-                                                    }
+                                @if (loadingAiDetail)
+                                {
+                                    <p>Načítání detailu AI analýzy…</p>
+                                }
+                                else if (activeAiReview is not null)
+                                {
+                                    <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
+                                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                                            <div>
+                                                <strong>AI vyhodnocení shody</strong>
+                                                <small> · @activeAiReview.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                <small> · Vyžádal: @GetMemberName(activeAiReview.RequestedByMemberId)</small>
+                                                <small> · Model: @activeAiReview.Model</small>
+                                            </div>
+                                            <div>
+                                                <span class="@GetAiReviewStatusBadgeClass(activeAiReview.Status)">
+                                                    @GetAiReviewStatusLabel(activeAiReview.Status)
+                                                </span>
+                                                @if (activeAiReview.Score.HasValue)
+                                                {
+                                                    <span class="badge badge-info" style="margin-left: .35rem;">
+                                                        Shoda: @activeAiReview.Score / 100
+                                                    </span>
+                                                }
+                                            </div>
+                                        </div>
 
-                                                    @if (!IsApplicationClosed)
-                                                    {
-                                                        @if (allowedTransitions.Count > 0)
+                                        @if (activeAiReview.Status == CvReviewStatuses.Failed)
+                                        {
+                                            <p role="alert" style="margin-top: .75rem;">
+                                                AI analýza selhala: @(string.IsNullOrWhiteSpace(activeAiReview.ErrorMessage) ? "Neznámá chyba AI služby." :
+                                                            activeAiReview.ErrorMessage)
+                                            </p>
+                                        }
+                                        else if (activeAiReview.Status is CvReviewStatuses.Queued or CvReviewStatuses.Processing)
+                                        {
+                                            <p style="margin-top: .75rem;">AI analýza právě probíhá…</p>
+                                        }
+                                        else if (activeAiReview.Result is { } match)
+                                        {
+                                            <div style="margin-top: .75rem;">
+                                                @if (!string.IsNullOrWhiteSpace(match.OverallRecommendation))
+                                                {
+                                                    <p><strong>Celkové doporučení AI:</strong> @match.OverallRecommendation</p>
+                                                }
+
+                                                <h3>Shrnutí</h3>
+                                                <p style="white-space: pre-line;">@match.Summary</p>
+
+                                                @if (match.MatchingSkills.Count > 0)
+                                                {
+                                                    <h3>Odpovídající dovednosti (@match.MatchingSkills.Count)</h3>
+                                                    <p>@string.Join(", ", match.MatchingSkills)</p>
+                                                }
+
+                                                @if (match.MissingRequirements.Count > 0)
+                                                {
+                                                    <h3>Chybějící požadavky (@match.MissingRequirements.Count)</h3>
+                                                    <ul>
+                                                        @foreach (var req in match.MissingRequirements)
                                                         {
-                                                            <div class="actions" style="margin-top: .5rem; align-items: center;">
-                                                                <label for="@($"stage-status-{jobStage.Id}")" style="margin: 0;">Posunout stav kola:</label>
-                                                                <select id="@($"stage-status-{jobStage.Id}")"
-                                                                        value="@GetSelectedStageStatus(assigned, allowedTransitions)"
-                                                                        @onchange="e => OnStageStatusSelectionChanged(jobStage.Id, e)">
-                                                                    @foreach (var st in allowedTransitions)
-                                                                    {
-                                                                        <option value="@st">@ApplicationDisplayHelpers.GetStageStatusLabel(st)</option>
-                                                                    }
-                                                                </select>
-                                                                <button type="button" disabled="@busy"
-                                                                        @onclick="() => UpdateStageStatusAsync(assigned, allowedTransitions)">
-                                                                    Uložit stav kola
-                                                                </button>
+                                                            <li>@req</li>
+                                                        }
+                                                    </ul>
+                                                }
+
+                                                @if (match.Strengths.Count > 0)
+                                                {
+                                                    <h3>Silné stránky kandidáta</h3>
+                                                    <ul>
+                                                        @foreach (var s in match.Strengths)
+                                                        {
+                                                            <li>@s</li>
+                                                        }
+                                                    </ul>
+                                                }
+
+                                                @if (match.RisksOrGaps.Count > 0)
+                                                {
+                                                    <h3>Rizika a mezery</h3>
+                                                    <ul>
+                                                        @foreach (var risk in match.RisksOrGaps)
+                                                        {
+                                                            <li>@risk</li>
+                                                        }
+                                                    </ul>
+                                                }
+
+                                                @if (match.SuggestedInterviewQuestions is { Count: > 0 })
+                                                {
+                                                    <h3>Doporučené otázky k pohovoru</h3>
+                                                    <ul>
+                                                        @foreach (var q in match.SuggestedInterviewQuestions)
+                                                        {
+                                                            <li>@q</li>
+                                                        }
+                                                    </ul>
+                                                }
+
+                                                <details style="margin-top: .75rem;">
+                                                    <summary>Snímek požadavků pozice v době analýzy (@activeAiReview.JobRequirementsSnapshot.Title)
+                                                    </summary>
+                                                    <div style="margin-top: .5rem;">
+                                                        <p style="white-space: pre-line;">
+                                                            <strong>Požadavky:</strong><br />@activeAiReview.JobRequirementsSnapshot.Requirements</p>
+                                                            <p style="white-space: pre-line;"><strong>Popis
+                                                                pozice:</strong><br />@activeAiReview.JobRequirementsSnapshot.Description</p>
                                                             </div>
-                                                        }
-                                                        else
-                                                        {
-                                                            <p style="margin: .35rem 0 0 0;"><small><em>Toto náborové kolo je již uzavřené a jeho stav nelze dále
-                                                                měnit.</em></small></p>
-                                                            }
-                                                        }
-                                                    </div>
-
-                                                    <div style="margin-top: 1rem; padding-top: .75rem; border-top: 1px dashed #ccc;">
-                                                        <h4>Hodnocení v tomto kole (@stageEvaluations.Count)</h4>
-
-                                                        @if (stageEvaluations.Count == 0)
-                                                        {
-                                                            <p>Zatím žádné hodnocení.</p>
-                                                        }
-                                                        else
-                                                        {
-                                                            @foreach (var ev in stageEvaluations)
-                                                            {
-                                                                <div style="background: #f9f9f9; padding: .65rem .85rem; border-radius: 4px; margin-bottom: .5rem;">
-                                                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: .5rem;">
-                                                                        <div>
-                                                                            <strong>@GetMemberName(ev.AuthorMemberId)</strong>
-                                                                            @if (ev.Score.HasValue)
-                                                                            {
-                                                                                <span> · Skóre: <strong>@ev.Score / 100</strong></span>
-                                                                            }
-                                                                            <small> · @ev.UpdatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
-                                                                        </div>
-                                                                        @if (!IsApplicationClosed && currentMember?.Id == ev.AuthorMemberId)
-                                                                        {
-                                                                            <button type="button" disabled="@busy" @onclick="() => StartEditEvaluation(jobStage.Id, ev)">
-                                                                                Upravit moje hodnocení
-                                                                            </button>
-                                                                        }
-                                                                    </div>
-                                                                    <p style="margin: .35rem 0 0 0; white-space: pre-line;">@ev.Note</p>
-                                                                </div>
-                                                            }
-                                                        }
-
-                                                        @if (!IsApplicationClosed)
-                                                        {
-                                                            <div style="margin-top: .75rem; max-width: 34rem;">
-                                                                <h5>@(evalForm.EditingEvaluationId.HasValue ? "Upravit hodnocení" : "Přidat hodnocení")</h5>
-                                                                <div style="display: grid; gap: .5rem;">
-                                                                    <div>
-                                                                        <label for="@($"eval-score-{jobStage.Id}")">Skóre (0–100, volitelné)</label>
-                                                                        <input type="number" id="@($"eval-score-{jobStage.Id}")" min="0" max="100"
-                                                                               @bind="evalForm.Score" placeholder="např. 85" />
-                                                                    </div>
-
-                                                                    <div>
-                                                                        <label for="@($"eval-note-{jobStage.Id}")">Poznámka / zpětná vazba</label>
-                                                                        <textarea id="@($"eval-note-{jobStage.Id}")" rows="3" @bind="evalForm.Note"
-                                                                                  placeholder="Shrnutí výkonu uchazeče v tomto kole…"></textarea>
-                                                                    </div>
-
-                                                                    <div class="actions">
-                                                                        <button type="button" disabled="@busy" @onclick="() => SaveEvaluationAsync(jobStage.Id)">
-                                                                            @(evalForm.EditingEvaluationId.HasValue ? "Uložit úpravu hodnocení" : "Uložit hodnocení")
-                                                                        </button>
-                                                                        @if (evalForm.EditingEvaluationId.HasValue)
-                                                                        {
-                                                                            <button type="button" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
-                                                                                Zrušit
-                                                                            </button>
-                                                                        }
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        }
+                                                        </details>
                                                     </div>
                                                 }
                                             </article>
                                         }
-                                    }
-                                </section>
-
-                                <hr />
-
-                                <section>
-                                    <h2>Přiložené dokumenty (@application.AttachedDocuments.Count)</h2>
-                                    @if (application.AttachedDocuments.Count == 0)
-                                    {
-                                        <p>Uchazeč nepřiložil žádné dokumenty.</p>
-                                    }
-                                    else
-                                    {
-                                        <table>
-                                            <thead>
-                                                <tr>
-                                                    <th>Název souboru</th>
-                                                    <th>Typ</th>
-                                                    <th>Velikost</th>
-                                                    <th>Akce</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @foreach (var doc in application.AttachedDocuments)
-                                                {
-                                                    <tr>
-                                                        <td><strong>@doc.OriginalFilename</strong></td>
-                                                        <td>@ApplicationDisplayHelpers.GetDocumentKindLabel(doc.Kind)</td>
-                                                        <td>@ApplicationDisplayHelpers.FormatFileSize(doc.SizeBytes)</td>
-                                                        <td>
-                                                            <button type="button" disabled="@busy" @onclick="() => DownloadDocumentAsync(doc)">
-                                                                Stáhnout
-                                                            </button>
-                                                        </td>
-                                                    </tr>
-                                                }
-                                            </tbody>
-                                        </table>
-                                    }
-                                </section>
-
-                                <hr />
-
-                                <section>
-                                    <h2>Profil uchazeče (v době podání přihlášky)</h2>
-                                    <p><strong>E-mail:</strong> @application.ProfileSnapshot.Email</p>
-                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Phone))
-                                    {
-                                        <p><strong>Telefon:</strong> @application.ProfileSnapshot.Phone</p>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Headline))
-                                    {
-                                        <p><strong>Titulek:</strong> @application.ProfileSnapshot.Headline</p>
-                                    }
-                                    @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.City) ||
-                                !string.IsNullOrWhiteSpace(application.ProfileSnapshot.CountryCode))
-                                    {
-                                        <p><strong>Lokalita:</strong> @string.Join(", ", new[] { application.ProfileSnapshot.City,
-        application.ProfileSnapshot.CountryCode }.Where(s => !string.IsNullOrWhiteSpace(s)))</p>
-                                        }
-                                        @if (application.ProfileSnapshot.Skills.Count > 0)
-                                        {
-                                            <p><strong>Dovednosti:</strong> @string.Join(", ", application.ProfileSnapshot.Skills)</p>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Summary))
-                                        {
-                                            <p style="white-space: pre-line;"><strong>O uchazeči:</strong><br />@application.ProfileSnapshot.Summary</p>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(application.CoverMessage))
-                                        {
-                                            <p style="white-space: pre-line;"><strong>Průvodní zpráva k přihlášce:</strong><br />@application.CoverMessage</p>
-                                        }
-
-                                        @if (application.ProfileSnapshot.Experiences.Count > 0)
-                                        {
-                                            <h3>Pracovní zkušenosti</h3>
-                                            @foreach (var exp in application.ProfileSnapshot.Experiences)
-                                            {
-                                                <article>
-                                                    <h4>@exp.Position — @exp.Employer</h4>
-                                                    <p>@exp.StartDate.ToString("MM/yyyy") – @(exp.EndDate?.ToString("MM/yyyy") ?? "současnost")</p>
-                                                    @if (!string.IsNullOrWhiteSpace(exp.Description))
-                                                    {
-                                                        <p style="white-space: pre-line;">@exp.Description</p>
-                                                    }
-                                                </article>
-                                            }
-                                        }
-
-                                        @if (application.ProfileSnapshot.Education.Count > 0)
-                                        {
-                                            <h3>Vzdělání</h3>
-                                            @foreach (var edu in application.ProfileSnapshot.Education)
-                                            {
-                                                <article>
-                                                    <h4>@edu.School</h4>
-                                                    <p>
-                                                        @if (!string.IsNullOrWhiteSpace(edu.Degree))
-                                                        {
-                                                            <span>@edu.Degree · </span>
-                                                        }
-                                                        @if (!string.IsNullOrWhiteSpace(edu.FieldOfStudy))
-                                                        {
-                                                            <span>@edu.FieldOfStudy · </span>
-                                                        }
-                                                        <span>@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost")</span>
-                                                    </p>
-                                                </article>
-                                            }
-                                        }
                                     </section>
-                                }
+
+                                    <hr />
+
+                                    <section>
+                                        <h2>Náborová kola a hodnocení kandidáta</h2>
+
+                                        @if (jobStages.Count == 0)
+                                        {
+                                            <p>
+                                                Pro tuto pozici zatím nejsou definována žádná náborová kola.
+                                                <a href="@($"company/{CompanyId}/jobs/{application.JobOfferId}/recruitment")">Vytvořit náborová kola</a>
+                                            </p>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var jobStage in jobStages)
+                                            {
+                                                var assigned = assignedStages.FirstOrDefault(s => s.StageId == jobStage.Id);
+                                                var stageEvaluations = evaluationsByStage.GetValueOrDefault(jobStage.Id) ?? [];
+                                                var evalForm = GetOrCreateEvaluationForm(jobStage.Id);
+
+                                                <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
+                                                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                                                        <div>
+                                                            <h3 style="margin: 0;">
+                                                                @jobStage.Position. @jobStage.Name
+                                                                <small>(@ApplicationDisplayHelpers.GetStageKindLabel(jobStage.Kind))</small>
+                                                            </h3>
+                                                            @if (!string.IsNullOrWhiteSpace(jobStage.Description))
+                                                            {
+                                                                <p style="margin: .25rem 0 0 0;">@jobStage.Description</p>
+                                                            }
+                                                        </div>
+
+                                                        <div>
+                                                            @if (assigned is not null)
+                                                            {
+                                                                <span class="@ApplicationDisplayHelpers.GetStageStatusBadgeClass(assigned.Status)">
+                                                                    @ApplicationDisplayHelpers.GetStageStatusLabel(assigned.Status)
+                                                                </span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="badge badge-muted">Nepřiřazeno</span>
+                                                            }
+                                                        </div>
+                                                    </div>
+
+                                                    @if (assigned is null)
+                                                    {
+                                                        @if (!IsApplicationClosed)
+                                                        {
+                                                            <div style="margin-top: .75rem;">
+                                                                <button type="button" disabled="@busy" @onclick="() => AssignStageAsync(jobStage.Id)">
+                                                                    Zařadit uchazeče do tohoto kola
+                                                                </button>
+                                                            </div>
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        var allowedTransitions = GetAllowedNextStageStatuses(assigned.Status);
+
+                                                        <div style="margin-top: .75rem;">
+                                                            @if (assigned.StartedAt.HasValue)
+                                                            {
+                                                                <small>Zahájeno: @assigned.StartedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                            }
+                                                            @if (assigned.CompletedAt.HasValue)
+                                                            {
+                                                                <small> · Dokončeno: @assigned.CompletedAt.Value.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                            }
+
+                                                            @if (!IsApplicationClosed)
+                                                            {
+                                                                @if (allowedTransitions.Count > 0)
+                                                                {
+                                                                    <div class="actions" style="margin-top: .5rem; align-items: center;">
+                                                                        <label for="@($"stage-status-{jobStage.Id}")" style="margin: 0;">Posunout stav kola:</label>
+                                                                        <select id="@($"stage-status-{jobStage.Id}")"
+                                                                                value="@GetSelectedStageStatus(assigned, allowedTransitions)"
+                                                                                @onchange="e => OnStageStatusSelectionChanged(jobStage.Id, e)">
+                                                                            @foreach (var st in allowedTransitions)
+                                                                            {
+                                                                                <option value="@st">@ApplicationDisplayHelpers.GetStageStatusLabel(st)</option>
+                                                                            }
+                                                                        </select>
+                                                                        <button type="button" disabled="@busy"
+                                                                                @onclick="() => UpdateStageStatusAsync(assigned, allowedTransitions)">
+                                                                            Uložit stav kola
+                                                                        </button>
+                                                                    </div>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <p style="margin: .35rem 0 0 0;"><small><em>Toto náborové kolo je již uzavřené a jeho stav nelze dále
+                                                                        měnit.</em></small></p>
+                                                                    }
+                                                                }
+                                                            </div>
+
+                                                            <div style="margin-top: 1rem; padding-top: .75rem; border-top: 1px dashed #ccc;">
+                                                                <h4>Hodnocení v tomto kole (@stageEvaluations.Count)</h4>
+
+                                                                @if (stageEvaluations.Count == 0)
+                                                                {
+                                                                    <p>Zatím žádné hodnocení.</p>
+                                                                }
+                                                                else
+                                                                {
+                                                                    @foreach (var ev in stageEvaluations)
+                                                                    {
+                                                                        <div style="background: #f9f9f9; padding: .65rem .85rem; border-radius: 4px; margin-bottom: .5rem;">
+                                                                            <div style="display: flex; justify-content: space-between; align-items: center; gap: .5rem;">
+                                                                                <div>
+                                                                                    <strong>@GetMemberName(ev.AuthorMemberId)</strong>
+                                                                                    @if (ev.Score.HasValue)
+                                                                                    {
+                                                                                        <span> · Skóre: <strong>@ev.Score / 100</strong></span>
+                                                                                    }
+                                                                                    <small> · @ev.UpdatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                                                                                </div>
+                                                                                @if (!IsApplicationClosed && currentMember?.Id == ev.AuthorMemberId)
+                                                                                {
+                                                                                    <button type="button" disabled="@busy" @onclick="() => StartEditEvaluation(jobStage.Id, ev)">
+                                                                                        Upravit moje hodnocení
+                                                                                    </button>
+                                                                                }
+                                                                            </div>
+                                                                            <p style="margin: .35rem 0 0 0; white-space: pre-line;">@ev.Note</p>
+                                                                        </div>
+                                                                    }
+                                                                }
+
+                                                                @if (!IsApplicationClosed)
+                                                                {
+                                                                    <div style="margin-top: .75rem; max-width: 34rem;">
+                                                                        <h5>@(evalForm.EditingEvaluationId.HasValue ? "Upravit hodnocení" : "Přidat hodnocení")</h5>
+                                                                        <div style="display: grid; gap: .5rem;">
+                                                                            <div>
+                                                                                <label for="@($"eval-score-{jobStage.Id}")">Skóre (0–100, volitelné)</label>
+                                                                                <input type="number" id="@($"eval-score-{jobStage.Id}")" min="0" max="100"
+                                                                                       @bind="evalForm.Score" placeholder="např. 85" />
+                                                                            </div>
+
+                                                                            <div>
+                                                                                <label for="@($"eval-note-{jobStage.Id}")">Poznámka / zpětná vazba *</label>
+                                                                                <textarea id="@($"eval-note-{jobStage.Id}")" rows="3" @bind="evalForm.Note"
+                                                                                          placeholder="Shrnutí výkonu uchazeče v tomto kole…"></textarea>
+                                                                            </div>
+
+                                                                            <div class="actions">
+                                                                                <button type="button" disabled="@busy" @onclick="() => SaveEvaluationAsync(jobStage.Id)">
+                                                                                    @(evalForm.EditingEvaluationId.HasValue ? "Uložit úpravu hodnocení" : "Uložit hodnocení")
+                                                                                </button>
+                                                                                @if (evalForm.EditingEvaluationId.HasValue)
+                                                                                {
+                                                                                    <button type="button" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
+                                                                                        Zrušit
+                                                                                    </button>
+                                                                                }
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </article>
+                                                }
+                                            }
+                                        </section>
+
+                                        <hr />
+
+                                        <section>
+                                            <h2>Přiložené dokumenty (@application.AttachedDocuments.Count)</h2>
+                                            @if (application.AttachedDocuments.Count == 0)
+                                            {
+                                                <p>Uchazeč nepřiložil žádné dokumenty.</p>
+                                            }
+                                            else
+                                            {
+                                                <table>
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Název souboru</th>
+                                                            <th>Typ</th>
+                                                            <th>Velikost</th>
+                                                            <th>Akce</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach (var doc in application.AttachedDocuments)
+                                                        {
+                                                            <tr>
+                                                                <td><strong>@doc.OriginalFilename</strong></td>
+                                                                <td>@ApplicationDisplayHelpers.GetDocumentKindLabel(doc.Kind)</td>
+                                                                <td>@ApplicationDisplayHelpers.FormatFileSize(doc.SizeBytes)</td>
+                                                                <td>
+                                                                    <button type="button" disabled="@busy" @onclick="() => DownloadDocumentAsync(doc)">
+                                                                        Stáhnout
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            }
+                                        </section>
+
+                                        <hr />
+
+                                        <section>
+                                            <h2>Profil uchazeče (v době podání přihlášky)</h2>
+                                            <p><strong>E-mail:</strong> @application.ProfileSnapshot.Email</p>
+                                            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Phone))
+                                            {
+                                                <p><strong>Telefon:</strong> @application.ProfileSnapshot.Phone</p>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Headline))
+                                            {
+                                                <p><strong>Titulek:</strong> @application.ProfileSnapshot.Headline</p>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.City) ||
+                                        !string.IsNullOrWhiteSpace(application.ProfileSnapshot.CountryCode))
+                                            {
+                                                <p><strong>Lokalita:</strong> @string.Join(", ", new[] { application.ProfileSnapshot.City,
+        application.ProfileSnapshot.CountryCode }.Where(s => !string.IsNullOrWhiteSpace(s)))</p>
+                                                }
+                                                @if (application.ProfileSnapshot.Skills.Count > 0)
+                                                {
+                                                    <p><strong>Dovednosti:</strong> @string.Join(", ", application.ProfileSnapshot.Skills)</p>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(application.ProfileSnapshot.Summary))
+                                                {
+                                                    <p style="white-space: pre-line;"><strong>O uchazeči:</strong><br />@application.ProfileSnapshot.Summary</p>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(application.CoverMessage))
+                                                {
+                                                    <p style="white-space: pre-line;"><strong>Průvodní zpráva k přihlášce:</strong><br />@application.CoverMessage</p>
+                                                }
+
+                                                @if (application.ProfileSnapshot.Experiences.Count > 0)
+                                                {
+                                                    <h3>Pracovní zkušenosti</h3>
+                                                    @foreach (var exp in application.ProfileSnapshot.Experiences)
+                                                    {
+                                                        <article>
+                                                            <h4>@exp.Position — @exp.Employer</h4>
+                                                            <p>@exp.StartDate.ToString("MM/yyyy") – @(exp.EndDate?.ToString("MM/yyyy") ?? "současnost")</p>
+                                                            @if (!string.IsNullOrWhiteSpace(exp.Description))
+                                                            {
+                                                                <p style="white-space: pre-line;">@exp.Description</p>
+                                                            }
+                                                        </article>
+                                                    }
+                                                }
+
+                                                @if (application.ProfileSnapshot.Education.Count > 0)
+                                                {
+                                                    <h3>Vzdělání</h3>
+                                                    @foreach (var edu in application.ProfileSnapshot.Education)
+                                                    {
+                                                        <article>
+                                                            <h4>@edu.School</h4>
+                                                            <p>
+                                                                @if (!string.IsNullOrWhiteSpace(edu.Degree))
+                                                                {
+                                                                    <span>@edu.Degree · </span>
+                                                                }
+                                                                @if (!string.IsNullOrWhiteSpace(edu.FieldOfStudy))
+                                                                {
+                                                                    <span>@edu.FieldOfStudy · </span>
+                                                                }
+                                                                <span>@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost")</span>
+                                                            </p>
+                                                        </article>
+                                                    }
+                                                }
+                                            </section>
+                                        }
 
 @code {
     [Parameter] public Guid CompanyId { get; set; }
@@ -387,6 +559,13 @@ else
     private readonly Dictionary<Guid, List<CandidateEvaluationResponse>> evaluationsByStage = [];
     private readonly Dictionary<Guid, string> pendingStageStatusByStageId = [];
     private readonly Dictionary<Guid, EvaluationFormModel> evaluationFormsByStageId = [];
+
+    private List<ApplicationCvReviewSummaryResponse> aiReviews = [];
+    private ApplicationCvReviewResponse? activeAiReview;
+    private string selectedAiDocumentId = "";
+    private string selectedAiReviewId = "";
+    private bool analyzingAi;
+    private bool loadingAiDetail;
 
     private string selectedApplicationStatus = ApplicationStatuses.Submitted;
     private string selectedAssigneeId = "";
@@ -440,6 +619,7 @@ else
 
             await LoadJobStagesAsync(application.JobOfferId);
             await LoadAssignedStagesAndEvaluationsAsync();
+            await LoadAiReviewsAsync();
         }
         catch (HttpRequestException)
         {
@@ -464,6 +644,124 @@ else
             currentMember = members.FirstOrDefault(m => m.UserId == Session.User?.Id);
         }
     }
+
+    private async Task LoadAiReviewsAsync()
+    {
+        using var response = await Http.GetAsync(
+            $"api/companies/{CompanyId}/applications/{ApplicationId}/cv-reviews");
+        if (HandleUnauthorized(response.StatusCode))
+            return;
+
+        if (response.IsSuccessStatusCode)
+        {
+            aiReviews = (await response.Content.ReadFromJsonAsync<List<ApplicationCvReviewSummaryResponse>>() ?? [])
+                .OrderByDescending(r => r.CreatedAt)
+                .ToList();
+
+            if (aiReviews.Count > 0 && activeAiReview is null)
+            {
+                selectedAiReviewId = aiReviews[0].Id.ToString();
+                await LoadAiReviewDetailAsync(aiReviews[0].Id);
+            }
+        }
+    }
+
+    private async Task LoadAiReviewDetailAsync(Guid reviewId)
+    {
+        loadingAiDetail = true;
+        try
+        {
+            using var response = await Http.GetAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/cv-reviews/{reviewId}");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                activeAiReview = await response.Content.ReadFromJsonAsync<ApplicationCvReviewResponse>();
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Nepodařilo se načíst detail AI analýzy.";
+        }
+        finally
+        {
+            loadingAiDetail = false;
+        }
+    }
+
+    private async Task RunAiMatchAnalysisAsync()
+    {
+        Guid? documentId = Guid.TryParse(selectedAiDocumentId, out var parsed) ? parsed : null;
+
+        analyzingAi = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(
+                $"api/companies/{CompanyId}/applications/{ApplicationId}/cv-reviews",
+                new CreateApplicationCvReviewRequest(documentId));
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                var created = await response.Content.ReadFromJsonAsync<ApplicationCvReviewResponse>();
+                if (created is not null)
+                {
+                    activeAiReview = created;
+                    selectedAiReviewId = created.Id.ToString();
+                    if (created.Status == CvReviewStatuses.Succeeded)
+                    {
+                        successMessage = "AI analýza shody kandidáta s nabídkou byla dokončena.";
+                    }
+                }
+                await LoadAiReviewsAsync();
+            }
+            else
+            {
+                error = await ReadErrorMessageAsync(response, "Spuštění AI analýzy shody selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem při spuštění AI analýzy.";
+        }
+        finally
+        {
+            analyzingAi = false;
+        }
+    }
+
+    private async Task OnSelectedAiReviewChanged(ChangeEventArgs e)
+    {
+        selectedAiReviewId = e.Value?.ToString() ?? "";
+        if (Guid.TryParse(selectedAiReviewId, out var id))
+        {
+            await LoadAiReviewDetailAsync(id);
+        }
+    }
+
+    private static string GetAiReviewStatusLabel(string status) => status switch
+    {
+        CvReviewStatuses.Queued => "Ve frontě",
+        CvReviewStatuses.Processing => "Zpracovává se",
+        CvReviewStatuses.Succeeded => "Dokončeno",
+        CvReviewStatuses.Failed => "Chyba",
+        _ => status
+    };
+
+    private static string GetAiReviewStatusBadgeClass(string status) => status switch
+    {
+        CvReviewStatuses.Succeeded => "badge badge-success",
+        CvReviewStatuses.Failed => "badge badge-danger",
+        CvReviewStatuses.Queued or CvReviewStatuses.Processing => "badge badge-warning",
+        _ => "badge"
+    };
 
     private async Task LoadJobStagesAsync(Guid jobOfferId)
     {
@@ -823,13 +1121,20 @@ else
                 return;
             }
 
+            if (string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json",
+StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Fyzický soubor dokumentu není na serveru uložen (pouze metadata).";
+                return;
+            }
+
             await using var stream = await response.Content.ReadAsStreamAsync();
             using var streamRef = new DotNetStreamReference(stream);
             await JS.InvokeVoidAsync("portalDownloadStream", doc.OriginalFilename, doc.MimeType, streamRef);
         }
         catch (Exception ex) when (ex is HttpRequestException or JSException)
         {
-            error = "Chyba při stahování dokumentu.";
+            error = $"Chyba při stahování dokumentu ({ex.GetType().Name}): {ex.Message}";
         }
         finally
         {
