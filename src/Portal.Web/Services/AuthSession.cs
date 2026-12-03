@@ -7,6 +7,7 @@ namespace Portal.Web.Services;
 public sealed class AuthSession(HttpClient http)
 {
     public UserResponse? User { get; private set; }
+    public string? AccessToken { get; private set; }
     public event Action? Changed;
 
     public async Task<string?> RegisterAsync(RegisterRequest request) =>
@@ -31,6 +32,7 @@ public sealed class AuthSession(HttpClient http)
     public void Logout()
     {
         User = null;
+        AccessToken = null;
         http.DefaultRequestHeaders.Authorization = null;
         Changed?.Invoke();
     }
@@ -52,6 +54,7 @@ public sealed class AuthSession(HttpClient http)
 
             var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>())!;
             User = auth.User;
+            AccessToken = auth.AccessToken;
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
             Changed?.Invoke();
             return null;

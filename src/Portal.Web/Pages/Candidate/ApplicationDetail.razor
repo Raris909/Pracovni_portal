@@ -5,6 +5,7 @@
 @using Portal.Contracts.Auth
 @using Portal.Contracts.Recruitment
 @using Portal.Web.Services
+@using Portal.Web.Components
 @inject Portal.Web.Services.AuthSession Session
 @inject HttpClient Http
 @inject NavigationManager Navigation
@@ -107,6 +108,10 @@ else if (application is not null)
                 }
             </div>
         }
+    </article>
+
+    <article>
+        <ApplicationChatSection ApplicationId="application.Id" />
     </article>
 
     @if (!string.IsNullOrWhiteSpace(application.CoverMessage))
