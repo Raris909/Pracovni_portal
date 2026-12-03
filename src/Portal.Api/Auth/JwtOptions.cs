@@ -4,6 +4,8 @@ namespace Portal.Api.Auth;
 
 public sealed class JwtOptions
 {
+    internal static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
+
     [Required]
     public string Issuer { get; set; } = "";
 

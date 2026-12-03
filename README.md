@@ -7,6 +7,8 @@ bash scripts/setup-env.sh
 docker compose up --build -d
 ```
 
+Pro dříve vytvořenou databázi viz [převod na Flyway](docs/database.md#převod-existující-databáze-na-flyway).
+
 ## zastaveni
 
 ```bash

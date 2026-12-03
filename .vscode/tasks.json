@@ -34,7 +34,7 @@
             }
         },
         {
-            "label": "db: up",
+            "label": "db: start",
             "type": "process",
             "command": "docker",
             "args": [
@@ -48,6 +48,24 @@
                 "--wait",
                 "db"
             ],
+            "hide": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "db: up",
+            "type": "process",
+            "command": "docker",
+            "args": [
+                "compose",
+                "-f",
+                "compose.yaml",
+                "-f",
+                "compose.dev.yaml",
+                "run",
+                "--rm",
+                "migrate"
+            ],
+            "dependsOn": "db: start",
             "problemMatcher": []
         },
         {

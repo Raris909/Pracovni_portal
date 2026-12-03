@@ -1,7 +1,7 @@
 # Databáze
 
-- PostgreSQL 17; schéma `portal`; 20 tabulek; rozšíření `btree_gist`.
-- Definice: [schema.sql](../Database/schema.sql); počáteční data: [seed.sql](../Database/seed.sql).
+- PostgreSQL 17; schéma `portal`; rozšíření `btree_gist`.
+- Schéma a počáteční data spravuje Flyway pomocí [verzovaných SQL migrací](../Database/migrations/).
 - Klíče: UUID nebo složené; časové okamžiky: `timestamptz`; snímky a AI výsledky: JSONB.
 - Schéma zahrnuje i funkce, které API zatím neposkytuje.
 
@@ -9,7 +9,7 @@
 
 | Oblast | Tabulky |
 | --- | --- |
-| Účty | `roles`, `users` |
+| Účty | `roles`, `users`, `revoked_access_tokens` |
 | Profil | `candidate_profiles`, `candidate_experiences`, `candidate_education` |
 | Firmy | `companies`, `company_members` |
 | Dokumenty | `candidate_documents`, `application_documents` |
@@ -30,14 +30,19 @@
 
 ## Inicializace a změny
 
-1. Prázdný volume: Compose spustí `schema.sql`, potom `seed.sql`.
-2. Seed vytvoří pouze role `candidate` a `company`.
-3. Registrace uchazeče vytvoří účet a prázdný profil v jedné transakci; firemní registrace pouze účet.
+Služba `migrate` v Compose počká na PostgreSQL a spustí Flyway. API se spustí po úspěšné migraci. Flyway ukládá historii do `portal.flyway_schema_history`. Nové i testovací databáze začínají migrací `V1`, která založí tabulky a role `candidate` a `company`.
 
-- Restart existující DB SQL skripty znovu nespustí.
-- `schema.sql` je jednorázová instalace, nikoli migrace.
-- Změny existující DB: záloha → samostatný SQL skript → ruční aplikace; automatický migrační nástroj chybí.
-- Změnu zahrnout také do inicializace nových DB a [integrační fixture](../tests/Portal.IntegrationTests/ApiFixture.cs).
+Každá další změna patří do nového souboru `V<N>__popis.sql`. Použité migrace neměnit.
+
+### Převod existující databáze na Flyway
+
+Jednorázově vytvořit zálohu a ověřit, že dosavadní schéma odpovídá migraci `V1`. Pak databázi označit verzí 1 a aplikovat zbývající migrace:
+
+```bash
+docker compose up -d --wait db
+docker compose run --rm migrate -baselineVersion=1 baseline
+docker compose run --rm migrate
+```
 
 Výpis tabulek běžící DB:
 

@@ -8,6 +8,7 @@ Při prvním použití vytvořit `.env`: `bash scripts/setup-env.sh`.
 
 ```bash
 docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db
+docker compose -f compose.yaml -f compose.dev.yaml run --rm migrate
 dotnet watch --project src/Portal.Api
 ```
 
@@ -49,7 +50,7 @@ dotnet test Portal.sln -c Release --no-build
 | `Portal.Api.Tests` | Podpis JWT, role, expirace | Ne |
 | `Portal.IntegrationTests` | Registrace, login, účet, validace, přístupy, readiness | Ano |
 
-- Integrační testy používají vlastní dočasný PostgreSQL; Compose DB ani `.env` nepoužívají.
+- Integrační testy používají vlastní dočasný PostgreSQL a spouštějí v něm stejné migrace Flyway jako Compose.
 - Docker daemon musí běžet; databázové testy se při jeho nedostupnosti nepřeskakují.
 - Pouze unit testy: `dotnet test tests/Portal.Api.Tests`.
 - Změny schématu: [databáze](database.md).

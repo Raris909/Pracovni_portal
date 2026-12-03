@@ -1,7 +1,4 @@
-BEGIN;
-
-CREATE EXTENSION IF NOT EXISTS btree_gist;
-CREATE SCHEMA portal;
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
 SET LOCAL search_path = portal, public;
 
 CREATE TABLE roles (
@@ -392,4 +389,5 @@ $$;
 CREATE TRIGGER check_chat_sender BEFORE INSERT OR UPDATE ON chat_messages
     FOR EACH ROW EXECUTE FUNCTION check_chat_sender();
 
-COMMIT;
+INSERT INTO portal.roles (name, description)
+VALUES ('candidate', 'Uchazeč o zaměstnání'), ('company', 'Uživatel firmy');

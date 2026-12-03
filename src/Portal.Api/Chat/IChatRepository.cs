@@ -18,6 +18,10 @@ public interface IChatRepository
         Guid userId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Guid>> GetAuthorizedParticipantIdsAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<ChatMessageResponse>?> GetConversationMessagesAsync(
         Guid conversationId,
         Guid userId,

@@ -12,8 +12,7 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
     <ProjectReference Include="../../src/Portal.Api/Portal.Api.csproj" />
-    <None Include="../../Database/schema.sql" Link="Database/schema.sql" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../Database/seed.sql" Link="Database/seed.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Database/migrations/*.sql" Link="Database/migrations/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

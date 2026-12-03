@@ -209,16 +209,16 @@ public sealed class CandidateEvaluationTests(ApiFixture fixture) : IClassFixture
     }
 
     [Theory]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task RevokedAccessIsRejectedWithExistingJwt(string sql)
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task RevokedAccessIsRejectedWithExistingJwt(string sql, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var context = await CreateScenarioAsync(client);
         var evaluation = await CreateAsync(client, context.Path, new(75, "Původní hodnocení"));
         await fixture.QueryAsync(sql, context.UserId);
-        await AssertDeniedAsync(client, context.Path, evaluation.Id, HttpStatusCode.NotFound);
+        await AssertDeniedAsync(client, context.Path, evaluation.Id, expected);
         Assert.Equal(1L, await fixture.QueryAsync("SELECT count(*) FROM portal.candidate_evaluations WHERE application_id = $1", context.ApplicationId));
         Assert.Equal(evaluation.Note, await fixture.QueryAsync("SELECT note FROM portal.candidate_evaluations WHERE id = $1", evaluation.Id));
     }

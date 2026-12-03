@@ -239,7 +239,7 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
         if (role is not null)
             await RegisterAsync(client, role);
 
-        await AssertAccessDeniedAsync(client, expectedStatus, expectedStatus, Guid.NewGuid(), Guid.NewGuid());
+        await AssertAccessDeniedAsync(client, expectedStatus, Guid.NewGuid(), Guid.NewGuid());
     }
 
     [Fact]
@@ -257,7 +257,7 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
 
         await fixture.QueryAsync("UPDATE portal.users SET is_active = false WHERE id = $1", user.Id);
 
-        await AssertAccessDeniedAsync(client, HttpStatusCode.NotFound, HttpStatusCode.OK, experience.Id, education.Id);
+        await AssertAccessDeniedAsync(client, HttpStatusCode.Unauthorized, experience.Id, education.Id);
 
         await fixture.QueryAsync("UPDATE portal.users SET is_active = true WHERE id = $1", user.Id);
         var profile = (await client.GetFromJsonAsync<CandidateProfileResponse>(path))!;
@@ -352,7 +352,7 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
     }
 
     private static async Task AssertAccessDeniedAsync(
-        HttpClient client, HttpStatusCode status, HttpStatusCode listStatus, Guid experienceId, Guid educationId)
+        HttpClient client, HttpStatusCode status, Guid experienceId, Guid educationId)
     {
         Assert.Equal(status, (await client.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(status, (await client.PutAsJsonAsync("/api/profile",
@@ -363,10 +363,7 @@ public sealed class CandidateProfileTests(ApiFixture fixture) : IClassFixture<Ap
             var path = $"/api/profile/{collection}";
             var request = NewEntry(collection);
             request[collection == "experiences" ? "employer" : "school"] = "Changed";
-            using var listResponse = await client.GetAsync(path);
-            Assert.Equal(listStatus, listResponse.StatusCode);
-            if (listStatus == HttpStatusCode.OK)
-                Assert.Empty((await listResponse.Content.ReadFromJsonAsync<JsonElement[]>())!);
+            Assert.Equal(status, (await client.GetAsync(path)).StatusCode);
             Assert.Equal(status, (await client.GetAsync($"{path}/{id}")).StatusCode);
             Assert.Equal(status, (await client.PostAsJsonAsync(path, request)).StatusCode);
             Assert.Equal(status, (await client.PutAsJsonAsync($"{path}/{id}", request)).StatusCode);
