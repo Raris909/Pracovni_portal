@@ -28,6 +28,7 @@ public sealed class AuthSession(HttpClient http)
         };
         Changed?.Invoke();
     }
+
     public void Logout()
     {
         User = null;

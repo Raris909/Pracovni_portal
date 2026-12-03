@@ -185,7 +185,7 @@ else
                                         {
                                             <p role="alert" style="margin-top: .75rem;">
                                                 AI analýza selhala: @(string.IsNullOrWhiteSpace(activeAiReview.ErrorMessage) ? "Neznámá chyba AI služby." :
-                                                                                                                                                            activeAiReview.ErrorMessage)
+                                                            activeAiReview.ErrorMessage)
                                             </p>
                                         }
                                         else if (activeAiReview.Status is CvReviewStatuses.Queued or CvReviewStatuses.Processing)

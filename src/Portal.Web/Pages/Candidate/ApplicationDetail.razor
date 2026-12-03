@@ -102,7 +102,7 @@ else if (application is not null)
                         @if (stage.Kind == RecruitmentStageKinds.Interview)
                         {
                             <InterviewBookingSection ApplicationId="application.Id" Stage="stage"
-                                                     ApplicationStatus="application.Status" />
+                                                     ApplicationStatus="@application.Status" />
                         }
                     </div>
                 }
@@ -232,7 +232,7 @@ else if (application is not null)
                             @if (!string.IsNullOrWhiteSpace(edu.Degree) || !string.IsNullOrWhiteSpace(edu.FieldOfStudy))
                             {
                                 <span> – @string.Join(", ", new[] { edu.Degree, edu.FieldOfStudy }.Where(x =>
-                                                                                        !string.IsNullOrWhiteSpace(x)))</span>
+                                                    !string.IsNullOrWhiteSpace(x)))</span>
                                 }
                                 (@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost"))
                             </li>

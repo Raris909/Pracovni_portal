@@ -1,0 +1,370 @@
+@using System.Net
+@using System.Text.Json
+@using Portal.Contracts.Auth
+@using Portal.Contracts.CvReviews
+@using Portal.Contracts.Profiles
+@using Portal.Web.Services
+@inject Portal.Web.Services.AuthSession Session
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<section>
+    <h2>AI hodnocení životopisu (CV)</h2>
+    <p>Nechte si umělou inteligencí zkontrolovat životopis, odhadnout jeho sílu a získat konkrétní doporučení ke
+        zlepšení.</p>
+
+        @if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (successMessage is not null)
+        {
+            <p role="status" style="color: green;">@successMessage</p>
+        }
+
+        @if (CvDocuments.Count == 0 && !HasExplicitDocumentsParameter)
+        {
+            <div class="actions" style="margin-bottom: 1rem;">
+                <button type="button" disabled="@analyzing" @onclick="() => RunReviewAsync(null)">
+                    @(analyzing ? "Analyzuji životopis…" : "Spustit AI hodnocení aktivního CV")
+                </button>
+            </div>
+        }
+        else if (CvDocuments.Count == 0)
+        {
+            <p class="muted-text">Pro spuštění AI hodnocení nejprve nahrajte alespoň jeden životopis výše.</p>
+        }
+        else
+        {
+            <div style="display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem;">
+                <div>
+                    <label for="ai-cv-select">Vyberte životopis k analýze</label>
+                    <select id="ai-cv-select" @bind="selectedDocumentId">
+                        <option value="">Aktivní (hlavní) životopis</option>
+                        @foreach (var doc in CvDocuments)
+                        {
+                            <option value="@doc.Id">
+                                @doc.OriginalFilename @(doc.IsCurrentCv ? "(Aktivní)" : "")
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <button type="button" disabled="@analyzing" @onclick="OnRunSelectedReviewAsync">
+                    @(analyzing ? "Analyzuji životopis…" : "Spustit AI hodnocení CV")
+                </button>
+            </div>
+        }
+
+        @if (loading)
+        {
+            <p>Načítání historie AI hodnocení…</p>
+        }
+        else if (reviews.Count > 0)
+        {
+            <div style="margin-bottom: 1rem;">
+                <label for="ai-review-history">Historie hodnocení (@reviews.Count)</label>
+                <select id="ai-review-history" value="@selectedReviewId" @onchange="OnSelectedReviewChanged">
+                    @foreach (var item in reviews)
+                    {
+                        <option value="@item.Id">
+                            @item.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")
+                            — @GetReviewStatusLabel(item.Status)
+                            @(item.Score.HasValue ? $" ({item.Score}/100)" : "")
+                        </option>
+                    }
+                </select>
+            </div>
+        }
+
+        @if (loadingDetail)
+        {
+            <p>Načítání detailu hodnocení…</p>
+        }
+        else if (activeReview is not null)
+        {
+            <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-top: .75rem;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                    <div>
+                        <strong>Výsledek AI hodnocení</strong>
+                        <small> · @activeReview.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
+                        <small> · Model: @activeReview.Model</small>
+                    </div>
+                    <div>
+                        <span class="@GetReviewStatusBadgeClass(activeReview.Status)">
+                            @GetReviewStatusLabel(activeReview.Status)
+                        </span>
+                        @if (activeReview.Score.HasValue)
+                        {
+                            <span class="badge badge-info" style="margin-left: .35rem;">
+                                Skóre: @activeReview.Score / 100
+                            </span>
+                        }
+                    </div>
+                </div>
+
+                @if (activeReview.Status == CvReviewStatuses.Failed)
+                {
+                    <p role="alert" style="margin-top: .75rem;">
+                        Analýza selhala: @(string.IsNullOrWhiteSpace(activeReview.ErrorMessage) ? "Neznámá chyba AI služby." :
+                                                            activeReview.ErrorMessage)
+                    </p>
+                }
+                else if (activeReview.Status is CvReviewStatuses.Queued or CvReviewStatuses.Processing)
+                {
+                    <p style="margin-top: .75rem;">Analýza právě probíhá…</p>
+                }
+                else if (activeReview.Result is { } result)
+                {
+                    <div style="margin-top: .75rem;">
+                        <h3>Celkové shrnutí</h3>
+                        <p style="white-space: pre-line;">@result.Summary</p>
+
+                        @if (result.ExtractedSkills.Count > 0)
+                        {
+                            <h3>Rozpoznané dovednosti v CV (@result.ExtractedSkills.Count)</h3>
+                            <p>@string.Join(", ", result.ExtractedSkills)</p>
+                        }
+
+                        @if (result.Strengths.Count > 0)
+                        {
+                            <h3>Silné stránky</h3>
+                            <ul>
+                                @foreach (var strength in result.Strengths)
+                                {
+                                    <li>@strength</li>
+                                }
+                            </ul>
+                        }
+
+                        @if (result.Improvements.Count > 0)
+                        {
+                            <h3>Doporučení ke zlepšení</h3>
+                            <ul>
+                                @foreach (var improvement in result.Improvements)
+                                {
+                                    <li>@improvement</li>
+                                }
+                            </ul>
+                        }
+
+                        @if (result.SectionFeedback is { Count: > 0 })
+                        {
+                            <h3>Hodnocení jednotlivých sekcí</h3>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Sekce</th>
+                                        <th>Skóre</th>
+                                        <th>Zpětná vazba</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var sec in result.SectionFeedback)
+                                    {
+                                        <tr>
+                                            <td><strong>@sec.SectionName</strong></td>
+                                            <td>@(sec.Score.HasValue ? $"{sec.Score} / 100" : "—")</td>
+                                            <td>@sec.Feedback</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                }
+            </article>
+        }
+    </section>
+
+@code {
+    [Parameter] public IReadOnlyList<CandidateDocumentResponse>? Documents { get; set; }
+
+    private List<CandidateCvReviewSummaryResponse> reviews = [];
+    private CandidateCvReviewResponse? activeReview;
+    private string selectedDocumentId = "";
+    private string selectedReviewId = "";
+
+    private bool loading = true;
+    private bool loadingDetail;
+    private bool analyzing;
+    private string? error;
+    private string? successMessage;
+
+    private bool HasExplicitDocumentsParameter => Documents is not null;
+
+    private IReadOnlyList<CandidateDocumentResponse> CvDocuments =>
+        Documents?.Where(d => d.Kind == CandidateDocumentKinds.Cv).ToList() ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.User is null || Session.User.Role != UserRoles.Candidate)
+            return;
+
+        await LoadReviewsAsync();
+    }
+
+    private async Task LoadReviewsAsync()
+    {
+        loading = true;
+        try
+        {
+            using var response = await Http.GetAsync("api/profiles/me/cv-reviews");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                reviews = (await response.Content.ReadFromJsonAsync<List<CandidateCvReviewSummaryResponse>>() ?? [])
+                    .OrderByDescending(r => r.CreatedAt)
+                    .ToList();
+
+                if (reviews.Count > 0 && activeReview is null)
+                {
+                    selectedReviewId = reviews[0].Id.ToString();
+                    await LoadReviewDetailAsync(reviews[0].Id);
+                }
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Nepodařilo se načíst historii AI hodnocení životopisu.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadReviewDetailAsync(Guid reviewId)
+    {
+        loadingDetail = true;
+        try
+        {
+            using var response = await Http.GetAsync($"api/profiles/me/cv-reviews/{reviewId}");
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                activeReview = await response.Content.ReadFromJsonAsync<CandidateCvReviewResponse>();
+            }
+            else
+            {
+                error = "Detail AI hodnocení se nepodařilo načíst.";
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            loadingDetail = false;
+        }
+    }
+
+    private Task OnRunSelectedReviewAsync()
+    {
+        Guid? docId = Guid.TryParse(selectedDocumentId, out var parsed) ? parsed : null;
+        return RunReviewAsync(docId);
+    }
+
+    private async Task RunReviewAsync(Guid? documentId)
+    {
+        analyzing = true;
+        error = null;
+        successMessage = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(
+                "api/profiles/me/cv-reviews",
+                new CreateCandidateCvReviewRequest(documentId));
+
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                var created = await response.Content.ReadFromJsonAsync<CandidateCvReviewResponse>();
+                if (created is not null)
+                {
+                    activeReview = created;
+                    selectedReviewId = created.Id.ToString();
+                    if (created.Status == CvReviewStatuses.Succeeded)
+                    {
+                        successMessage = "AI hodnocení životopisu bylo dokončeno.";
+                    }
+                }
+                await LoadReviewsAsync();
+            }
+            else if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                error = "Nebyl nalezen žádný aktivní životopis k analýze. Nejprve nahrajte CV.";
+            }
+            else
+            {
+                error = await ReadMessageAsync(response, "Spuštění AI hodnocení životopisu selhalo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Chyba při komunikaci se serverem při analýze životopisu.";
+        }
+        finally
+        {
+            analyzing = false;
+        }
+    }
+
+    private async Task OnSelectedReviewChanged(ChangeEventArgs e)
+    {
+        selectedReviewId = e.Value?.ToString() ?? "";
+        if (Guid.TryParse(selectedReviewId, out var id))
+        {
+            await LoadReviewDetailAsync(id);
+        }
+    }
+
+    private static string GetReviewStatusLabel(string status) => status switch
+    {
+        CvReviewStatuses.Queued => "Ve frontě",
+        CvReviewStatuses.Processing => "Zpracovává se",
+        CvReviewStatuses.Succeeded => "Dokončeno",
+        CvReviewStatuses.Failed => "Chyba",
+        _ => status
+    };
+
+    private static string GetReviewStatusBadgeClass(string status) => status switch
+    {
+        CvReviewStatuses.Succeeded => "badge badge-success",
+        CvReviewStatuses.Failed => "badge badge-danger",
+        CvReviewStatuses.Queued or CvReviewStatuses.Processing => "badge badge-warning",
+        _ => "badge"
+    };
+
+    private static async Task<string> ReadMessageAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                return msg.GetString() ?? fallback;
+        }
+        catch (JsonException)
+        {
+        }
+        return fallback;
+    }
+
+    private bool HandleUnauthorized(HttpStatusCode statusCode)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+            return false;
+
+        Session.Logout();
+        Navigation.NavigateTo("login");
+        return true;
+    }
+}

@@ -138,7 +138,16 @@ public sealed class GeminiCvAnalysisClient : ICvAnalysisClient
 
         var url = $"https://generativelanguage.googleapis.com/v1beta/models/{_options.Model}:generateContent?key={_options.ApiKey}";
         using var response = await _httpClient.PostAsJsonAsync(url, requestBody, cancellationToken);
-        response.EnsureSuccessStatusCode();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            if ((int)response.StatusCode is 429 or 503)
+            {
+                throw new InvalidOperationException("AI služba Gemini je momentálně dočasně přetížená (503). Zkuste analýzu spustit znovu za chvíli.");
+            }
+
+            throw new InvalidOperationException($"AI služba vrátila chybu {(int)response.StatusCode} ({response.ReasonPhrase}).");
+        }
 
         var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(responseContent);
