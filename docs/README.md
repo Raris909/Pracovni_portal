@@ -24,3 +24,5 @@ docker compose up --build -d
 ```
 
 Otevřít **https://localhost**. Důvěru místnímu certifikátu nastavit podle [nasazení](deployment.md).
+
+Při prvním spuštění Flyway nad dříve vytvořenou databází použít [postup převodu](database.md#převod-existující-databáze-na-flyway).

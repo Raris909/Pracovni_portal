@@ -23,7 +23,7 @@ public sealed class ChatControllerTests
     public ChatControllerTests()
     {
         _hubClientsMock
-            .Setup(c => c.Group(It.IsAny<string>()))
+            .Setup(c => c.Groups(It.IsAny<IReadOnlyList<string>>()))
             .Returns(_clientProxyMock.Object);
 
         _hubContextMock
@@ -33,7 +33,8 @@ public sealed class ChatControllerTests
 
     private ChatController CreateController(Guid? userId = null)
     {
-        var controller = new ChatController(_repoMock.Object, _hubContextMock.Object);
+        var delivery = new ChatMessageDelivery(_repoMock.Object, _hubContextMock.Object);
+        var controller = new ChatController(_repoMock.Object, delivery);
         var claims = new List<Claim>();
         var effectiveId = userId ?? _userId;
         if (effectiveId != Guid.Empty)
@@ -137,6 +138,9 @@ public sealed class ChatControllerTests
         _repoMock
             .Setup(r => r.AddMessageAsync(_conversationId, _userId, "Kdy se bude konat pohovor?", It.IsAny<CancellationToken>()))
             .ReturnsAsync(savedMsg);
+        _repoMock
+            .Setup(r => r.GetAuthorizedParticipantIdsAsync(_conversationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { _userId });
 
         var controller = CreateController();
         var result = await controller.SendMessage(

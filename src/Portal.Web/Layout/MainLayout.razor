@@ -27,7 +27,7 @@
 
             <NavLink href="account">Můj účet</NavLink>
             <span>@user.FirstName @user.LastName</span>
-            <button type="button" @onclick="Logout">Odhlásit se</button>
+            <button type="button" disabled="@loggingOut" @onclick="LogoutAsync">Odhlásit se</button>
         }
         else
         {
@@ -36,15 +36,27 @@
         }
     </nav>
 </header>
+@if (logoutFailed && Session.User is null)
+{
+    <p role="alert">Odhlášení v prohlížeči proběhlo. Serverové ukončení relace se nepodařilo potvrdit.</p>
+}
 <main>@Body</main>
 
 @code {
+    private bool loggingOut;
+    private bool logoutFailed;
+
     protected override void OnInitialized() => Session.Changed += OnSessionChanged;
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
-    private void Logout()
+
+    private async Task LogoutAsync()
     {
-        Session.Logout();
-        Navigation.NavigateTo("");
+        loggingOut = true;
+        logoutFailed = !await Session.LogoutAsync();
+        loggingOut = false;
+        if (Session.User is null)
+            Navigation.NavigateTo("");
     }
+
     public void Dispose() => Session.Changed -= OnSessionChanged;
 }

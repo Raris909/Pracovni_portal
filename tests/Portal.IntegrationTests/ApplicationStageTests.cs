@@ -273,17 +273,17 @@ public sealed class ApplicationStageTests(ApiFixture fixture) : IClassFixture<Ap
     }
 
     [Theory]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task RevokedAccessIsRejectedWithExistingJwt(string sql)
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task RevokedAccessIsRejectedWithExistingJwt(string sql, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var application = await CreateScenarioAsync(client);
         await AssignAsync(client, application.Path, application.FirstStageId);
         await fixture.QueryAsync(sql, application.UserId);
-        await AssertDeniedAsync(client, application.Path, application.FirstStageId, HttpStatusCode.NotFound);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsync($"{application.Path}/{application.SecondStageId}", null)).StatusCode);
+        await AssertDeniedAsync(client, application.Path, application.FirstStageId, expected);
+        Assert.Equal(expected, (await client.PutAsync($"{application.Path}/{application.SecondStageId}", null)).StatusCode);
         Assert.Equal("pending", await fixture.QueryAsync("SELECT status FROM portal.application_stages WHERE application_id = $1", application.ApplicationId));
         Assert.Equal(1L, await fixture.QueryAsync("SELECT count(*) FROM portal.application_stages WHERE application_id = $1", application.ApplicationId));
     }

@@ -2,7 +2,6 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using Portal.Contracts.Chat;
 
 namespace Portal.Api.Chat;
@@ -13,12 +12,12 @@ namespace Portal.Api.Chat;
 public sealed class ChatController : ControllerBase
 {
     private readonly IChatRepository _chatRepository;
-    private readonly IHubContext<ChatHub> _hubContext;
+    private readonly ChatMessageDelivery _messageDelivery;
 
-    public ChatController(IChatRepository chatRepository, IHubContext<ChatHub> hubContext)
+    public ChatController(IChatRepository chatRepository, ChatMessageDelivery messageDelivery)
     {
         _chatRepository = chatRepository;
-        _hubContext = hubContext;
+        _messageDelivery = messageDelivery;
     }
 
     /// <summary>
@@ -94,7 +93,7 @@ public sealed class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Persists a new chat message to PostgreSQL and broadcasts it via SignalR to the conversation group.
+    /// Persists a chat message and delivers it to authorized SignalR subscribers.
     /// </summary>
     [HttpPost("conversations/{conversationId:guid}/messages")]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
@@ -118,9 +117,7 @@ public sealed class ChatController : ControllerBase
             return NotFound(new { message = "Conversation not found or access denied." });
         }
 
-        await _hubContext.Clients
-            .Group(conversationId.ToString())
-            .SendAsync("ReceiveMessage", savedMessage, cancellationToken);
+        await _messageDelivery.DeliverAsync(savedMessage, cancellationToken);
 
         return Created(
             $"/api/chat/conversations/{conversationId}/messages/{savedMessage.Id}",

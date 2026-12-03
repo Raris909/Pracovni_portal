@@ -95,19 +95,23 @@ public sealed class CompanyTests(ApiFixture fixture) : IClassFixture<ApiFixture>
     }
 
     [Theory]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task StaleTokenCannotBypassCurrentAccountState(string update)
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound, HttpStatusCode.Forbidden)]
+    public async Task StaleTokenCannotBypassCurrentAccountState(string update, HttpStatusCode detailStatus, HttpStatusCode createStatus)
     {
         using var client = fixture.CreateClient();
         var user = await RegisterAsync(client);
         var company = await CreateAsync(client);
         await fixture.QueryAsync(update, user.Id);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/companies/{company.Company.Id}")).StatusCode);
-        Assert.Empty((await client.GetFromJsonAsync<CompanyMembershipResponse[]>("/api/companies"))!);
+        Assert.Equal(detailStatus, (await client.GetAsync($"/api/companies/{company.Company.Id}")).StatusCode);
+        using var list = await client.GetAsync("/api/companies");
+        if (detailStatus == HttpStatusCode.Unauthorized)
+            Assert.Equal(HttpStatusCode.Unauthorized, list.StatusCode);
+        else
+            Assert.Empty((await list.Content.ReadFromJsonAsync<CompanyMembershipResponse[]>())!);
         var rejected = NewCompany();
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/companies", rejected)).StatusCode);
+        Assert.Equal(createStatus, (await client.PostAsJsonAsync("/api/companies", rejected)).StatusCode);
         Assert.Equal(0L, await fixture.QueryAsync("SELECT count(*) FROM portal.companies WHERE registration_number = $1", rejected.RegistrationNumber!));
     }
 

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Portal.Contracts.Auth;
@@ -15,6 +16,28 @@ public sealed class AuthSession(HttpClient http)
 
     public async Task<string?> LoginAsync(LoginRequest request) =>
         await CompleteLoginAsync(await http.PostAsJsonAsync("api/auth/login", request));
+
+    public async Task<bool> LogoutAsync()
+    {
+        var token = AccessToken;
+        if (token is null)
+            return true;
+
+        try
+        {
+            using var response = await http.PostAsync("api/auth/logout", null);
+            return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.Unauthorized;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (AccessToken == token)
+                Logout();
+        }
+    }
 
     public void UpdateUserName(string firstName, string lastName)
     {
@@ -45,9 +68,9 @@ public sealed class AuthSession(HttpClient http)
             {
                 return response.StatusCode switch
                 {
-                    System.Net.HttpStatusCode.Conflict => "E-mail je již registrován.",
-                    System.Net.HttpStatusCode.Unauthorized => "Nesprávný e-mail nebo heslo.",
-                    System.Net.HttpStatusCode.BadRequest => "Zkontrolujte vyplněné údaje.",
+                    HttpStatusCode.Conflict => "E-mail je již registrován.",
+                    HttpStatusCode.Unauthorized => "Nesprávný e-mail nebo heslo.",
+                    HttpStatusCode.BadRequest => "Zkontrolujte vyplněné údaje.",
                     _ => "Přihlášení se nezdařilo. Zkuste to později."
                 };
             }

@@ -139,20 +139,20 @@ public sealed class JobPublicationTests(ApiFixture fixture) : IClassFixture<ApiF
     }
 
     [Theory]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", "publish")]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", "close")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", "publish")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", "close")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", "publish")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", "close")]
-    public async Task RevokedAccessPreventsTransitionsWithPreviouslyIssuedToken(string update, string action)
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", "publish", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", "close", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", "publish", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", "close", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", "publish", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", "close", HttpStatusCode.NotFound)]
+    public async Task RevokedAccessPreventsTransitionsWithPreviouslyIssuedToken(string update, string action, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var (company, before) = await CreateOfferAsync(client,
             action == "close" ? JobOfferStatuses.Published : JobOfferStatuses.Draft);
         await fixture.QueryAsync(update, company.Membership.UserId);
 
-        Assert.Equal(NotFound, (await client.PostAsync($"{Path(company, before)}/{action}", null)).StatusCode);
+        Assert.Equal(expected, (await client.PostAsync($"{Path(company, before)}/{action}", null)).StatusCode);
         Assert.Equal(before.Status, await fixture.QueryAsync("SELECT status FROM portal.job_offers WHERE id = $1", before.Id));
         Assert.Equal(before.UpdatedAt.UtcDateTime, await fixture.QueryAsync("SELECT updated_at FROM portal.job_offers WHERE id = $1", before.Id));
     }

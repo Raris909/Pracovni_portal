@@ -8,7 +8,10 @@ Spuštění: [rychlý start](README.md). Konfigurace: [.env.example](../.env.exa
 | --- | --- | --- | --- |
 | `web` | Caddy, WASM, reverse proxy | 80, 443 | `caddy_data`, `caddy_config` |
 | `api` | REST API, SignalR | Žádné | — |
+| `migrate` | Flyway, aktualizace schématu před spuštěním API | Žádné | — |
 | `db` | PostgreSQL 17 | Žádné | `postgres_data` |
+
+Při prvním nasazení Flyway na existující databázi postupovat podle [převodu databáze](database.md#převod-existující-databáze-na-flyway).
 
 ## `.env`
 

@@ -1,10 +1,18 @@
+using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Portal.Api.Applications;
+using Portal.Api.Auth;
 using Portal.Contracts.Applications;
 using Portal.Contracts.Auth;
 using Portal.Contracts.Chat;
@@ -15,6 +23,8 @@ namespace Portal.IntegrationTests;
 
 public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    private const string Password = "Valid-password-123!";
+
     [Fact]
     public async Task CandidateAndHrCanExchangeMessagesViaRestAndReadHistory()
     {
@@ -160,6 +170,137 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/chat/conversations")).StatusCode);
     }
 
+    [Fact]
+    public async Task OpenChatReceivesNoMessagesWhileMembershipIsRevoked()
+    {
+        const string initialMessage = "Před odebráním členství";
+        const string restoredMessage = "Po obnovení členství";
+        using var owner = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        using var recruiter = fixture.CreateClient();
+        var scenario = await CreateApplicationConversationAsync(owner, candidate);
+        var recruiterAuth = await RegisterAsync(recruiter, UserRoles.Company);
+        var membersPath = $"/api/companies/{scenario.CompanyId}/members";
+        var membership = new AddCompanyMemberRequest { Email = recruiterAuth.User.Email };
+        using var added = await owner.PostAsJsonAsync(membersPath, membership);
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var member = (await added.Content.ReadFromJsonAsync<CompanyMemberResponse>())!;
+
+        await using var recruiterHub = CreateHubConnection(recruiterAuth.AccessToken);
+        await using var candidateHub = CreateHubConnection(scenario.CandidateToken);
+        var received = new ConcurrentQueue<string>();
+        var initialReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restoredReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        recruiterHub.On<ChatMessageResponse>("ReceiveMessage", message =>
+        {
+            received.Enqueue(message.Content);
+            if (message.Content == initialMessage)
+                initialReceived.TrySetResult();
+            if (message.Content == restoredMessage)
+                restoredReceived.TrySetResult();
+        });
+
+        var conversationId = scenario.ConversationId.ToString();
+        await recruiterHub.StartAsync();
+        await recruiterHub.InvokeAsync("JoinConversation", conversationId);
+        await candidateHub.StartAsync();
+        await candidateHub.InvokeAsync("JoinConversation", conversationId);
+        await candidateHub.InvokeAsync("SendMessage", conversationId, initialMessage);
+        await initialReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var removed = await owner.DeleteAsync($"{membersPath}/{member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+
+        await candidateHub.InvokeAsync("SendMessage", conversationId, "Zpráva přes SignalR");
+        using var sent = await candidate.PostAsJsonAsync(
+            $"/api/chat/conversations/{conversationId}/messages", new SendChatMessageRequest("Zpráva přes REST"));
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+
+        using var restored = await owner.PostAsJsonAsync(membersPath, membership);
+        Assert.Equal(HttpStatusCode.Created, restored.StatusCode);
+        await recruiterHub.InvokeAsync("JoinConversation", conversationId);
+        await candidateHub.InvokeAsync("SendMessage", conversationId, restoredMessage);
+        await restoredReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(new[] { initialMessage, restoredMessage }, received.ToArray());
+    }
+
+    [Fact]
+    public async Task LogoutRevokesOnlyTheCurrentTokenAndClosesItsChatConnection()
+    {
+        using var hr = fixture.CreateClient();
+        using var firstDevice = fixture.CreateClient();
+        using var secondDevice = fixture.CreateClient();
+        var scenario = await CreateApplicationConversationAsync(hr, firstDevice);
+        using var login = await secondDevice.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Email = scenario.CandidateUser.Email, Password = Password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var secondAuth = (await login.Content.ReadFromJsonAsync<AuthResponse>())!;
+        secondDevice.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secondAuth.AccessToken);
+
+        var conversationId = scenario.ConversationId.ToString();
+        await using var firstHub = CreateHubConnection(scenario.CandidateToken);
+        await using var secondHub = CreateHubConnection(secondAuth.AccessToken);
+        var firstClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstHub.Closed += _ =>
+        {
+            firstClosed.TrySetResult();
+            return Task.CompletedTask;
+        };
+        var secondReceived = new TaskCompletionSource<ChatMessageResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        secondHub.On<ChatMessageResponse>("ReceiveMessage", message => secondReceived.TrySetResult(message));
+
+        await firstHub.StartAsync();
+        await firstHub.InvokeAsync("JoinConversation", conversationId);
+        await secondHub.StartAsync();
+        await secondHub.InvokeAsync("JoinConversation", conversationId);
+
+        using var logout = await firstDevice.PostAsync("/api/auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        await firstClosed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await firstDevice.GetAsync("/api/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await firstDevice.PostAsync("/hubs/chat/negotiate?negotiateVersion=1", null)).StatusCode);
+        Assert.Equal(scenario.CandidateUser, await secondDevice.GetFromJsonAsync<UserResponse>("/api/auth/me"));
+
+        const string content = "Zpráva pro druhé zařízení";
+        using var sent = await hr.PostAsJsonAsync(
+            $"/api/chat/conversations/{conversationId}/messages", new SendChatMessageRequest(content));
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+        Assert.Equal(content, (await secondReceived.Task.WaitAsync(TimeSpan.FromSeconds(5))).Content);
+    }
+
+    [Fact]
+    public async Task ChatConnectionClosesWhenItsTokenExpires()
+    {
+        using var client = fixture.CreateClient();
+        var auth = await RegisterAsync(client, UserRoles.Candidate);
+        var settings = fixture.Services.GetRequiredService<IOptions<JwtOptions>>().Value;
+        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey));
+        var token = new JwtSecurityToken(
+            settings.Issuer,
+            settings.Audience,
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, auth.User.Id.ToString()),
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            ],
+            expires: DateTime.UtcNow.AddSeconds(5),
+            signingCredentials: new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256));
+
+        await using var hub = CreateHubConnection(new JwtSecurityTokenHandler().WriteToken(token));
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        await hub.StartAsync();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(HubConnectionState.Disconnected, hub.State);
+    }
+
     private HubConnection CreateHubConnection(string accessToken) =>
         new HubConnectionBuilder()
             .WithUrl(new Uri(fixture.Server.BaseAddress, "/hubs/chat"), options =>
@@ -183,6 +324,7 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         string HrToken,
         UserResponse CandidateUser,
         string CandidateToken,
+        Guid CompanyId,
         Guid ApplicationId,
         Guid ConversationId);
 
@@ -219,7 +361,7 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         var detail = (await candidate.GetFromJsonAsync<CandidateApplicationDetailResponse>($"/api/applications/{app.Id}"))!;
         Assert.NotNull(detail.ConversationId);
 
-        return new(hrAuth.User, hrAuth.AccessToken, candAuth.User, candAuth.AccessToken, app.Id, detail.ConversationId.Value);
+        return new(hrAuth.User, hrAuth.AccessToken, candAuth.User, candAuth.AccessToken, company.Company.Id, app.Id, detail.ConversationId.Value);
     }
 
     private static async Task<AuthResponse> RegisterAsync(HttpClient client, string role)
@@ -227,8 +369,8 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         var resp = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
         {
             Email = $"{Guid.NewGuid():N}@example.com",
-            Password = "Valid-password-123!",
-            ConfirmPassword = "Valid-password-123!",
+            Password = Password,
+            ConfirmPassword = Password,
             FirstName = "Test",
             LastName = "User",
             Role = role
