@@ -55,6 +55,10 @@ flowchart TD
 | `POST /api/auth/login` | Veřejný | `200` + JWT; nesprávné údaje `401` |
 | `POST /api/auth/logout` | Aktivní účet a platný JWT | Odvolání předloženého tokenu a ukončení jeho připojení k chatu; `204` |
 | `GET /api/auth/me` | JWT | Aktivní vlastní účet; jinak `401` |
+| `GET /api/account` | Aktivní účet a platný JWT | Údaje aktuálního účtu (včetně telefonu); jinak `401` |
+| `PUT /api/account` | Aktivní účet a platný JWT | Aktualizace jména, příjmení a telefonu; `200` + aktualizovaný účet, neplatné údaje `400` |
+| `PUT /api/account/password` | Aktivní účet a platný JWT | Změna hesla po ověření současného hesla; `204`, nesprávné současné heslo či neplatné nové heslo `400` |
+| `POST /api/account/deactivate` | Aktivní účet a platný JWT | Deaktivace účtu a aktivních firemních členství po ověření hesla; `204`, nesprávné heslo `400` |
 | `GET /api/profile` | Aktivní účet `candidate` | Kompletní profil uchazeče (údaje, praxe, vzdělání) |
 | `PUT /api/profile` | Aktivní účet `candidate` | Aktualizace základních údajů a dovedností, `200` |
 | `GET /api/profile/experiences` | Aktivní účet `candidate` | Seznam vlastních pracovních zkušeností |
@@ -109,7 +113,7 @@ flowchart TD
 
 - JSON: `camelCase`; validační a aplikační chyby: Problem Details (`application/problem+json`).
 - Nabídky: `offset ≥ 0`, `limit 1–100`, `salaryMin ≥ 0`, `workMode` (`onsite`/`hybrid`/`remote`), `employmentType` (`full_time`/`part_time`/`contract`/`internship`), `sort` (`newest`/`salary_desc`/`deadline_asc`); neplatné hodnoty → `400`.
-- Datové modely kontraktů: [AuthContracts.cs](../src/Portal.Contracts/Auth/AuthContracts.cs), [CompanyContracts.cs](../src/Portal.Contracts/Companies/CompanyContracts.cs), [JobOfferContracts.cs](../src/Portal.Contracts/Jobs/JobOfferContracts.cs).
+- Datové modely kontraktů: [AuthContracts.cs](../src/Portal.Contracts/Auth/AuthContracts.cs), [AccountContracts.cs](../src/Portal.Contracts/Auth/AccountContracts.cs), [CompanyContracts.cs](../src/Portal.Contracts/Companies/CompanyContracts.cs), [JobOfferContracts.cs](../src/Portal.Contracts/Jobs/JobOfferContracts.cs).
 
 ## Přihlášení a oprávnění
 

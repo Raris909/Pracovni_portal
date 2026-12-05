@@ -1,50 +1,442 @@
 @page "/account"
+@using System.ComponentModel.DataAnnotations
 @using System.Net
+@using System.Text.Json
 @using Portal.Contracts.Auth
 @inject Portal.Web.Services.AuthSession Session
 @inject HttpClient Http
+@inject NavigationManager Navigation
 
 <PageTitle>Můj účet</PageTitle>
 <h1>Můj účet</h1>
-@if (error is not null)
+
+@if (Session.User is null)
 {
-    <p role="alert">@error</p>
+    <p>Pro zobrazení a správu účtu se <a href="login">přihlaste</a>.</p>
+}
+else if (loading)
+{
+    <p>Načítání údajů účtu…</p>
+}
+else if (loadError is not null)
+{
+    <p role="alert">@loadError</p>
 }
 else if (user is not null)
 {
-    <dl>
-        <dt>Jméno</dt><dd>@user.FirstName @user.LastName</dd>
-        <dt>E-mail</dt><dd>@user.Email</dd>
-        <dt>Typ účtu</dt><dd>@(user.Role == UserRoles.Candidate ? "Uchazeč o zaměstnání" : "Uživatel firmy")</dd>
-    </dl>
-}
-else
-{
-    <p>Pro zobrazení účtu se <a href="login">přihlaste</a>.</p>
+    <section>
+        <h2>Informace o účtu</h2>
+        <dl>
+            <dt>E-mail</dt>
+            <dd>@user.Email</dd>
+            <dt>Typ účtu</dt>
+            <dd>@(user.Role == UserRoles.Candidate ? "Uchazeč o zaměstnání" : "Uživatel firmy")</dd>
+        </dl>
+    </section>
+
+    <hr />
+
+    <section>
+        <h2>Osobní údaje</h2>
+
+        @if (accountError is not null)
+        {
+            <p role="alert">@accountError</p>
+        }
+        @if (accountSuccess is not null)
+        {
+            <p role="status" class="status-success-text">@accountSuccess</p>
+        }
+
+        <EditForm Model="accountModel" OnValidSubmit="SaveAccountAsync">
+            <DataAnnotationsValidator />
+
+            <div>
+                <label for="account-first-name">Jméno</label>
+                <InputText id="account-first-name" autocomplete="given-name" @bind-Value="accountModel.FirstName" />
+            </div>
+
+            <div>
+                <label for="account-last-name">Příjmení</label>
+                <InputText id="account-last-name" autocomplete="family-name" @bind-Value="accountModel.LastName" />
+            </div>
+
+            <div>
+                <label for="account-phone">Telefon (nepovinné)</label>
+                <InputText id="account-phone" type="tel" autocomplete="tel" @bind-Value="accountModel.Phone"
+                           placeholder="+420 123 456 789" />
+            </div>
+
+            <div class="actions">
+                <button type="submit" disabled="@(savingAccount || deactivating)">
+                    @(savingAccount ? "Ukládám…" : "Uložit změny")
+                </button>
+            </div>
+
+            <ValidationSummary />
+        </EditForm>
+    </section>
+
+    <hr />
+
+    <section>
+        <h2>Změna hesla</h2>
+        <p class="muted-text">
+            Nové heslo musí mít alespoň 12 znaků a obsahovat velké písmeno, malé písmeno, číslici a speciální znak.
+        </p>
+
+        @if (passwordError is not null)
+        {
+            <p role="alert">@passwordError</p>
+        }
+        @if (passwordSuccess is not null)
+        {
+            <p role="status" class="status-success-text">@passwordSuccess</p>
+        }
+
+        <EditForm Model="passwordModel" OnValidSubmit="ChangePasswordAsync">
+            <DataAnnotationsValidator />
+
+            <div>
+                <label for="current-password">Současné heslo</label>
+                <InputText id="current-password" type="password" autocomplete="current-password"
+                           @bind-Value="passwordModel.CurrentPassword" />
+            </div>
+
+            <div>
+                <label for="new-password">Nové heslo</label>
+                <InputText id="new-password" type="password" autocomplete="new-password"
+                           @bind-Value="passwordModel.NewPassword" />
+            </div>
+
+            <div>
+                <label for="confirm-new-password">Potvrzení nového hesla</label>
+                <InputText id="confirm-new-password" type="password" autocomplete="new-password"
+                           @bind-Value="passwordModel.ConfirmNewPassword" />
+            </div>
+
+            <div class="actions">
+                <button type="submit" disabled="@(changingPassword || deactivating)">
+                    @(changingPassword ? "Měním heslo…" : "Změnit heslo")
+                </button>
+            </div>
+
+            <ValidationSummary />
+        </EditForm>
+    </section>
+
+    <hr />
+
+    <section>
+        <h2>Deaktivace účtu</h2>
+        <p class="muted-text">
+            Deaktivací účtu se odhlásíte a nebudete se moci znovu přihlásit.
+            @if (user.Role == UserRoles.Company)
+            {
+                <span> Zároveň budou deaktivována vaše aktivní členství ve firmách.</span>
+            }
+        </p>
+
+        @if (deactivateError is not null)
+        {
+            <p role="alert">@deactivateError</p>
+        }
+
+        <EditForm Model="deactivateModel" OnValidSubmit="DeactivateAccountAsync">
+            <DataAnnotationsValidator />
+
+            <div>
+                <label for="deactivate-password">Potvrďte současným heslem</label>
+                <InputText id="deactivate-password" type="password" autocomplete="current-password"
+                           @bind-Value="deactivateModel.CurrentPassword" />
+            </div>
+
+            <label class="checkbox-item">
+                <input type="checkbox" @bind="confirmDeactivation" style="width: auto;" />
+                <span>Rozumím, že deaktivací účtu ztratím přístup k tomuto účtu.</span>
+            </label>
+
+            <div class="actions">
+                <button type="submit" class="btn-danger" disabled="@(!confirmDeactivation || deactivating)">
+                    @(deactivating ? "Deaktivuji účet…" : "Deaktivovat účet")
+                </button>
+            </div>
+
+            <ValidationSummary />
+        </EditForm>
+    </section>
 }
 
 @code {
     private UserResponse? user;
-    private string? error;
+    private UpdateAccountRequest accountModel = new();
+    private ChangePasswordFormModel passwordModel = new();
+    private DeactivateAccountRequest deactivateModel = new();
+
+    private bool loading = true;
+    private string? loadError;
+
+    private bool savingAccount;
+    private string? accountError;
+    private string? accountSuccess;
+
+    private bool changingPassword;
+    private string? passwordError;
+    private string? passwordSuccess;
+
+    private bool confirmDeactivation;
+    private bool deactivating;
+    private string? deactivateError;
 
     protected override async Task OnInitializedAsync()
     {
-        if (Session.User is null) return;
+        if (Session.User is null)
+        {
+            loading = false;
+            return;
+        }
+
         try
         {
-            using var response = await Http.GetAsync("api/auth/me");
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                Session.Logout();
-                error = "Přihlášení vypršelo. Přihlaste se znovu.";
+            using var response = await Http.GetAsync("api/account");
+            if (HandleUnauthorized(response.StatusCode))
                 return;
-            }
+
             response.EnsureSuccessStatusCode();
             user = await response.Content.ReadFromJsonAsync<UserResponse>();
+            if (user is not null)
+            {
+                MapUserToAccountForm(user);
+                Session.UpdateUser(user);
+            }
         }
         catch (HttpRequestException)
         {
-            error = "Účet se nepodařilo načíst. Zkuste to později.";
+            loadError = "Účet se nepodařilo načíst. Zkuste to později.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void MapUserToAccountForm(UserResponse source)
+    {
+        accountModel = new UpdateAccountRequest
+        {
+            FirstName = source.FirstName,
+            LastName = source.LastName,
+            Phone = source.Phone
+        };
+    }
+
+    private async Task SaveAccountAsync()
+    {
+        savingAccount = true;
+        accountError = null;
+        accountSuccess = null;
+
+        try
+        {
+            using var response = await Http.PutAsJsonAsync("api/account", accountModel);
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                var updated = await response.Content.ReadFromJsonAsync<UserResponse>();
+                if (updated is not null)
+                {
+                    user = updated;
+                    MapUserToAccountForm(updated);
+                    Session.UpdateUser(updated);
+                }
+                accountSuccess = "Osobní údaje byly úspěšně uloženy.";
+            }
+            else
+            {
+                accountError = await ReadProblemMessageAsync(response, "Uložení osobních údajů se nezdařilo.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            accountError = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            savingAccount = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        changingPassword = true;
+        passwordError = null;
+        passwordSuccess = null;
+
+        try
+        {
+            var request = new ChangePasswordRequest
+            {
+                CurrentPassword = passwordModel.CurrentPassword,
+                NewPassword = passwordModel.NewPassword
+            };
+
+            using var response = await Http.PutAsJsonAsync("api/account/password", request);
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                passwordModel = new ChangePasswordFormModel();
+                passwordSuccess = "Heslo bylo úspěšně změněno.";
+            }
+            else
+            {
+                passwordError = await ReadProblemMessageAsync(response, "Změna hesla se nezdařila.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            passwordError = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            changingPassword = false;
+        }
+    }
+
+    private async Task DeactivateAccountAsync()
+    {
+        if (!confirmDeactivation)
+            return;
+
+        deactivating = true;
+        deactivateError = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/account/deactivate", deactivateModel);
+            if (HandleUnauthorized(response.StatusCode))
+                return;
+
+            if (response.IsSuccessStatusCode)
+            {
+                Session.Logout();
+                Navigation.NavigateTo("login");
+            }
+            else
+            {
+                deactivateError = await ReadProblemMessageAsync(response, "Deaktivace účtu se nezdařila.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            deactivateError = "Chyba při komunikaci se serverem.";
+        }
+        finally
+        {
+            deactivating = false;
+        }
+    }
+
+    private bool HandleUnauthorized(HttpStatusCode statusCode)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+            return false;
+
+        Session.Logout();
+        Navigation.NavigateTo("login");
+        return true;
+    }
+
+    private static async Task<string> ReadProblemMessageAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+
+            if (doc.RootElement.TryGetProperty("errors", out var errorsProp)
+                && errorsProp.ValueKind == JsonValueKind.Object)
+            {
+                var messages = errorsProp.EnumerateObject()
+                    .SelectMany(p => p.Value.ValueKind == JsonValueKind.Array
+                        ? p.Value.EnumerateArray().Select(v => v.GetString())
+                        : [])
+                    .Where(m => !string.IsNullOrWhiteSpace(m))
+                    .ToList();
+
+                if (messages.Count > 0)
+                    return string.Join(" ", messages);
+            }
+
+            if (doc.RootElement.TryGetProperty("title", out var titleProp)
+                && titleProp.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(titleProp.GetString()))
+            {
+                return titleProp.GetString()!;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return fallback;
+    }
+
+    private sealed class ChangePasswordFormModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "Současné heslo je povinné.")]
+        [MaxLength(128)]
+        public string CurrentPassword { get; set; } = "";
+
+        [Required(ErrorMessage = "Nové heslo je povinné.")]
+        [StringLength(128, MinimumLength = 12, ErrorMessage = "Heslo musí mít 12 až 128 znaků.")]
+        public string NewPassword { get; set; } = "";
+
+        [Required(ErrorMessage = "Potvrzení nového hesla je povinné.")]
+        [Compare(nameof(NewPassword), ErrorMessage = "Zadaná nová hesla se neshodují.")]
+        public string ConfirmNewPassword { get; set; } = "";
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (string.IsNullOrEmpty(NewPassword))
+                yield break;
+
+            if (string.Equals(CurrentPassword, NewPassword, StringComparison.Ordinal))
+            {
+                yield return new ValidationResult(
+                    "Nové heslo se musí lišit od současného.",
+                    [nameof(NewPassword)]);
+            }
+
+            if (!NewPassword.Any(char.IsUpper))
+            {
+                yield return new ValidationResult(
+                    "Heslo musí obsahovat alespoň jedno velké písmeno.",
+                    [nameof(NewPassword)]);
+            }
+
+            if (!NewPassword.Any(char.IsLower))
+            {
+                yield return new ValidationResult(
+                    "Heslo musí obsahovat alespoň jedno malé písmeno.",
+                    [nameof(NewPassword)]);
+            }
+
+            if (!NewPassword.Any(char.IsDigit))
+            {
+                yield return new ValidationResult(
+                    "Heslo musí obsahovat alespoň jednu číslici.",
+                    [nameof(NewPassword)]);
+            }
+
+            if (!NewPassword.Any(ch => !char.IsLetterOrDigit(ch)))
+            {
+                yield return new ValidationResult(
+                    "Heslo musí obsahovat alespoň jeden speciální znak.",
+                    [nameof(NewPassword)]);
+            }
         }
     }
 }

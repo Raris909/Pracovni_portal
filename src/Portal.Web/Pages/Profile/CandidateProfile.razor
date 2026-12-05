@@ -289,7 +289,7 @@ else
         error = null;
         try
         {
-            using var response = await Http.GetAsync("api/profiles/me");
+            using var response = await Http.GetAsync("api/profile");
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
@@ -342,7 +342,7 @@ else
 
         try
         {
-            using var response = await Http.PutAsJsonAsync("api/profiles/me", profileModel);
+            using var response = await Http.PutAsJsonAsync("api/profile", profileModel);
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
@@ -400,8 +400,8 @@ else
         try
         {
             using var response = editingExperienceId.HasValue
-                ? await Http.PutAsJsonAsync($"api/profiles/me/experiences/{editingExperienceId}", experienceModel)
-                : await Http.PostAsJsonAsync("api/profiles/me/experiences", experienceModel);
+                ? await Http.PutAsJsonAsync($"api/profile/experiences/{editingExperienceId}", experienceModel)
+                : await Http.PostAsJsonAsync("api/profile/experiences", experienceModel);
 
             if (HandleUnauthorized(response.StatusCode))
                 return;
@@ -450,7 +450,7 @@ else
 
         try
         {
-            using var response = await Http.DeleteAsync($"api/profiles/me/experiences/{id}");
+            using var response = await Http.DeleteAsync($"api/profile/experiences/{id}");
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
@@ -506,8 +506,8 @@ else
         try
         {
             using var response = editingEducationId.HasValue
-                ? await Http.PutAsJsonAsync($"api/profiles/me/education/{editingEducationId}", educationModel)
-                : await Http.PostAsJsonAsync("api/profiles/me/education", educationModel);
+                ? await Http.PutAsJsonAsync($"api/profile/education/{editingEducationId}", educationModel)
+                : await Http.PostAsJsonAsync("api/profile/education", educationModel);
 
             if (HandleUnauthorized(response.StatusCode))
                 return;
@@ -556,7 +556,7 @@ else
 
         try
         {
-            using var response = await Http.DeleteAsync($"api/profiles/me/education/{id}");
+            using var response = await Http.DeleteAsync($"api/profile/education/{id}");
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
