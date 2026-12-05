@@ -142,17 +142,17 @@ public sealed class CompanyMemberTests(ApiFixture fixture) : IClassFixture<ApiFi
     }
 
     [Theory]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task CurrentAccountStateIsCheckedForEveryTeamOperation(string update)
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task CurrentAccountStateIsCheckedForEveryTeamOperation(string update, HttpStatusCode expected)
     {
         using var owner = fixture.CreateClient();
         var company = await RegisterCompanyAsync(owner);
         var path = MembersPath(company);
         await fixture.QueryAsync(update, company.Membership.UserId);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(path)).StatusCode);
-        await AssertManagementDeniedAsync(owner, path, company.Membership, HttpStatusCode.NotFound);
+        Assert.Equal(expected, (await owner.GetAsync(path)).StatusCode);
+        await AssertManagementDeniedAsync(owner, path, company.Membership, expected);
     }
 
     [Fact]

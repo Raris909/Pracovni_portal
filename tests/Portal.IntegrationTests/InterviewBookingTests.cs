@@ -207,15 +207,15 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
     }
 
     [Theory]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'company') WHERE id = $1")]
-    public async Task RevokedCandidateAccessIsRejectedWithAnExistingJwt(string sql)
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'company') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task RevokedCandidateAccessIsRejectedWithAnExistingJwt(string sql, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var context = await CreateScenarioAsync(client);
         var booking = await BookAsync(client, context, context.SlotId);
         await fixture.QueryAsync(sql, context.CandidateId);
-        await AssertDeniedAsync(client, context.Path, context.SlotId, booking.Id, HttpStatusCode.NotFound);
+        await AssertDeniedAsync(client, context.Path, context.SlotId, booking.Id, expected);
         Assert.Equal("confirmed", await fixture.QueryAsync("SELECT status FROM portal.interview_bookings WHERE id = $1", booking.Id));
     }
 

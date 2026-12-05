@@ -145,16 +145,16 @@ public sealed class RecruitmentStageTests(ApiFixture fixture) : IClassFixture<Ap
     }
 
     [Theory]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task RevokedAccessIsRejectedWithExistingToken(string sql)
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task RevokedAccessIsRejectedWithExistingToken(string sql, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var offer = await CreateOfferAsync(client);
         var stage = await CreateStageAsync(client, offer.Path, 1);
         await fixture.QueryAsync(sql, offer.UserId);
-        await AssertAccessDeniedAsync(client, offer.Path, stage.Id, HttpStatusCode.NotFound);
+        await AssertAccessDeniedAsync(client, offer.Path, stage.Id, expected);
         Assert.Equal(stage.Name, await fixture.QueryAsync("SELECT name FROM portal.recruitment_stages WHERE id = $1", stage.Id));
         Assert.Equal(1L, await fixture.QueryAsync("SELECT count(*) FROM portal.recruitment_stages WHERE job_offer_id = $1", offer.JobId));
     }

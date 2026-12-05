@@ -53,15 +53,16 @@ flowchart TD
 | --- | --- | --- |
 | `POST /api/auth/register` | Veřejný | `201` + JWT; duplicitní e-mail `409` |
 | `POST /api/auth/login` | Veřejný | `200` + JWT; nesprávné údaje `401` |
+| `POST /api/auth/logout` | Aktivní účet a platný JWT | Odvolání předloženého tokenu a ukončení jeho připojení k chatu; `204` |
 | `GET /api/auth/me` | JWT | Aktivní vlastní účet; jinak `401` |
 | `GET /api/profile` | Aktivní účet `candidate` | Kompletní profil uchazeče (údaje, praxe, vzdělání) |
 | `PUT /api/profile` | Aktivní účet `candidate` | Aktualizace základních údajů a dovedností, `200` |
-| `GET /api/profile/experiences` | JWT `candidate` | Seznam vlastních pracovních zkušeností, pro neaktivní účet prázdný |
+| `GET /api/profile/experiences` | Aktivní účet `candidate` | Seznam vlastních pracovních zkušeností |
 | `GET /api/profile/experiences/{id}` | Aktivní účet `candidate` | Detail vlastní pracovní zkušenosti, cizí či neexistující `404` |
 | `POST /api/profile/experiences` | Aktivní účet `candidate` | Přidání nové pracovní zkušenosti, `201` + `Location` detailu |
 | `PUT /api/profile/experiences/{id}` | Aktivní účet `candidate` | Úprava pracovní zkušenosti, cizí či neexistující `404` |
 | `DELETE /api/profile/experiences/{id}` | Aktivní účet `candidate` | Smazání pracovní zkušenosti, `204`, cizí či neexistující `404` |
-| `GET /api/profile/education` | JWT `candidate` | Seznam vlastního vzdělání, pro neaktivní účet prázdný |
+| `GET /api/profile/education` | Aktivní účet `candidate` | Seznam vlastního vzdělání |
 | `GET /api/profile/education/{id}` | Aktivní účet `candidate` | Detail vlastního vzdělání, cizí či neexistující `404` |
 | `POST /api/profile/education` | Aktivní účet `candidate` | Přidání záznamu o vzdělání, `201` + `Location` detailu |
 | `PUT /api/profile/education/{id}` | Aktivní účet `candidate` | Úprava záznamu o vzdělání, cizí či neexistující `404` |
@@ -100,7 +101,7 @@ flowchart TD
 | `DELETE /api/companies/{companyId}/members/{memberId}` | Aktivní `owner` nebo `admin` | Deaktivace HR členství se zachováním vazeb; `204` |
 | `GET /api/jobs?offset=0&limit=20&q=&workMode=&employmentType=&location=&salaryMin=&sort=newest` | Veřejný | Zveřejněné nabídky s neuplynulým nebo neurčeným deadlinem; volitelné fulltextové vyhledávání (`q`), filtry (`workMode`, `employmentType`, `location`, `salaryMin`) a řazení (`newest`, `salary_desc`, `deadline_asc`) |
 | `GET /api/jobs/{jobId}` | Veřejný | Detail dostupné nabídky s údaji firmy; ostatní stavy, uplynulý deadline či neexistující ID `404` |
-| `/hubs/chat` (SignalR) | JWT | WebSocket připojení; zprávy se připravují |
+| `/hubs/chat` (SignalR) | JWT | Živý chat. Při doručení zprávy se kontroluje aktuální přístup příjemců ke konverzaci. |
 | `GET /health/live` | Veřejný | Běh procesu API |
 | `GET /health/ready` | Veřejný | Spojení s DB a přítomnost rolí `candidate` a `company`; při chybě `503` |
 | `GET /openapi/v1.json` | Jen Development | OpenAPI JSON specifikace |
@@ -116,7 +117,9 @@ flowchart TD
 - JWT: HS256, výchozí platnost 30 minut; role `candidate` / `company`.
 - Registrace a login vracejí `accessToken`, `expiresAt`, `user`.
 - HTTP hlavička: `Authorization: Bearer <accessToken>`.
-- SignalR přijímá `access_token` v query pouze pod `/hubs/chat`.
+- Chráněná API vyžadují aktivní účet. Po deaktivaci účtu server odmítne i dříve vydaný JWT s kódem `401`.
+- Odhlášení odvolá předložený token podle `jti`. Ostatní přihlášení stejného účtu zůstávají platná.
+- SignalR přijímá `access_token` v query pouze pod `/hubs/chat`. Po vypršení tokenu server ukončí spojení.
 - Správu HR týmu provádí `owner` nebo `admin`; členství vlastníka je chráněné proti smazání i změně role.
 
 ## Pravidla pro další vývoj

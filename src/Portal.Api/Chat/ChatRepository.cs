@@ -153,6 +153,37 @@ public sealed class ChatRepository : IChatRepository
         return (bool)(await cmd.ExecuteScalarAsync(cancellationToken))!;
     }
 
+    public async Task<IReadOnlyList<Guid>> GetAuthorizedParticipantIdsAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        await using var command = _dataSource.CreateCommand("""
+            SELECT u.id
+            FROM portal.users u
+            JOIN (
+                SELECT c.candidate_id AS user_id
+                FROM portal.conversations c
+                WHERE c.id = $1
+                UNION
+                SELECT m.user_id
+                FROM portal.conversations c
+                JOIN portal.company_members m ON m.company_id = c.company_id AND m.is_active
+                WHERE c.id = $1
+            ) participants ON participants.user_id = u.id
+            WHERE u.is_active;
+            """);
+        command.Parameters.AddWithValue(conversationId);
+
+        var userIds = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            userIds.Add(reader.GetGuid(0));
+        }
+
+        return userIds;
+    }
+
     public async Task<IReadOnlyList<ChatMessageResponse>?> GetConversationMessagesAsync(
         Guid conversationId,
         Guid userId,

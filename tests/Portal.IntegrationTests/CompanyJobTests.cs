@@ -205,20 +205,20 @@ public sealed class CompanyJobTests(ApiFixture fixture) : IClassFixture<ApiFixtu
     }
 
     [Theory]
-    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1")]
-    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1")]
-    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1")]
-    public async Task RevokedAccessIsRejectedWithPreviouslyIssuedToken(string update)
+    [InlineData("UPDATE portal.company_members SET is_active = false WHERE user_id = $1", HttpStatusCode.NotFound)]
+    [InlineData("UPDATE portal.users SET is_active = false WHERE id = $1", HttpStatusCode.Unauthorized)]
+    [InlineData("UPDATE portal.users SET role_id = (SELECT id FROM portal.roles WHERE name = 'candidate') WHERE id = $1", HttpStatusCode.NotFound)]
+    public async Task RevokedAccessIsRejectedWithPreviouslyIssuedToken(string update, HttpStatusCode expected)
     {
         using var client = fixture.CreateClient();
         var user = await RegisterAsync(client);
         var company = await CreateCompanyAsync(client);
         var job = await CreateJobAsync(client, company);
         await fixture.QueryAsync(update, user.Id);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Path(company))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Path(company)}/{job.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync(Path(company), NewJob())).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"{Path(company)}/{job.Id}", NewJob())).StatusCode);
+        Assert.Equal(expected, (await client.GetAsync(Path(company))).StatusCode);
+        Assert.Equal(expected, (await client.GetAsync($"{Path(company)}/{job.Id}")).StatusCode);
+        Assert.Equal(expected, (await client.PostAsJsonAsync(Path(company), NewJob())).StatusCode);
+        Assert.Equal(expected, (await client.PutAsJsonAsync($"{Path(company)}/{job.Id}", NewJob())).StatusCode);
         Assert.Equal(1L, await fixture.QueryAsync("SELECT count(*) FROM portal.job_offers WHERE company_id = $1", company.Company.Id));
         Assert.Equal(job.UpdatedAt.UtcDateTime, await fixture.QueryAsync("SELECT updated_at FROM portal.job_offers WHERE id = $1", job.Id));
     }

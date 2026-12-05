@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using DotNetEnv;
 using DotNetEnv.Configuration;
@@ -43,6 +45,7 @@ builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
     ?? throw new InvalidOperationException("ConnectionStrings:Portal must be configured.")));
 builder.Services.AddScoped<IPasswordHasher<UserResponse>, PasswordHasher<UserResponse>>();
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<AccessTokenRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
@@ -51,6 +54,8 @@ builder.Services.AddScoped<IJobOfferRepository, JobOfferRepository>();
 builder.Services.AddScoped<ICandidateProfileRepository, CandidateProfileRepository>();
 
 builder.Services.AddScoped<IChatRepository, ChatRepository>();
+builder.Services.AddScoped<ChatMessageDelivery>();
+builder.Services.AddSingleton<ChatConnections>();
 
 builder.Services.AddScoped<ICvReviewRepository, CvReviewRepository>();
 builder.Services.AddScoped<IRecruitmentStageRepository, RecruitmentStageRepository>();
@@ -90,7 +95,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             NameClaimType = "sub",
             RoleClaimType = "role",
-            ClockSkew = TimeSpan.FromSeconds(30)
+            ClockSkew = JwtOptions.ClockSkew
         };
         options.Events = new JwtBearerEvents
         {
@@ -100,6 +105,16 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                     && context.Request.Query.TryGetValue("access_token", out var accessToken))
                     context.Token = accessToken;
                 return Task.CompletedTask;
+            },
+            OnTokenValidated = async context =>
+            {
+                var tokens = context.HttpContext.RequestServices.GetRequiredService<AccessTokenRepository>();
+                if (!Guid.TryParse(context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId)
+                    || !Guid.TryParse(context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Jti), out var tokenId)
+                    || !await tokens.IsAllowedAsync(userId, tokenId, context.HttpContext.RequestAborted))
+                {
+                    context.Fail("The access token is no longer authorized.");
+                }
             }
         };
     });
@@ -167,7 +182,7 @@ if (app.Environment.IsDevelopment())
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<ChatHub>("/hubs/chat", options => options.CloseOnAuthenticationExpiration = true);
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 

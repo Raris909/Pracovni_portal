@@ -104,6 +104,30 @@ public sealed class AccountTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Unauthorized, loginResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task DeactivatedCandidateCannotUseIssuedTokenToAccessApplicationsOrCv()
+    {
+        const string password = "DeactivatePass1!";
+        using var client = fixture.CreateClient();
+        await RegisterAndAuthenticateAsync(client, UserRoles.Candidate, password);
+
+        using var deactivate = await client.PostAsJsonAsync(
+            "/api/account/deactivate", new DeactivateAccountRequest { CurrentPassword = password });
+        Assert.Equal(HttpStatusCode.NoContent, deactivate.StatusCode);
+
+        foreach (var path in new[] { "/api/applications", "/api/profile/cv/history", "/api/profile/cv/reviews", "/api/chat/conversations" })
+        {
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        using var review = await client.PostAsync("/api/profile/cv/reviews", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, review.StatusCode);
+
+        using var jobs = await client.GetAsync("/api/jobs");
+        Assert.Equal(HttpStatusCode.OK, jobs.StatusCode);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
         HttpClient client, string role, string password)
     {
