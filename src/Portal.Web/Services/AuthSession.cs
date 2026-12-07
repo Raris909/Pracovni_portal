@@ -39,6 +39,15 @@ public sealed class AuthSession(HttpClient http)
         }
     }
 
+    public void UpdateUser(UserResponse updatedUser)
+    {
+        if (User is null)
+            return;
+
+        User = updatedUser;
+        Changed?.Invoke();
+    }
+
     public void UpdateUserName(string firstName, string lastName)
     {
         if (User is null)
