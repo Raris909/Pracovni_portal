@@ -1,0 +1,174 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/utils/formatters.dart';
+import '../../../shared/widgets/state_views.dart';
+import '../data/application_repository.dart';
+import '../domain/application_model.dart';
+
+Color statusColor(BuildContext context, ApplicationStatus s) => switch (s) {
+      ApplicationStatus.accepted => Colors.green,
+      ApplicationStatus.rejected => Theme.of(context).colorScheme.error,
+      ApplicationStatus.inProgress => Theme.of(context).colorScheme.primary,
+      ApplicationStatus.withdrawn => Theme.of(context).colorScheme.outline,
+      ApplicationStatus.submitted => Colors.orange,
+    };
+
+class StatusChip extends StatelessWidget {
+  const StatusChip(this.status, {super.key});
+
+  final ApplicationStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = statusColor(context, status);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(status.label,
+          style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12)),
+    );
+  }
+}
+
+class MyApplicationsScreen extends ConsumerStatefulWidget {
+  const MyApplicationsScreen({super.key});
+
+  @override
+  ConsumerState<MyApplicationsScreen> createState() => _MyApplicationsScreenState();
+}
+
+class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
+  ApplicationStatus? _filter;
+
+  @override
+  Widget build(BuildContext context) {
+    final applications = ref.watch(myApplicationsProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Moje přihlášky')),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 52,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: const Text('Všechny'),
+                    selected: _filter == null,
+                    onSelected: (_) => setState(() => _filter = null),
+                  ),
+                ),
+                for (final s in ApplicationStatus.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(s.label),
+                      selected: _filter == s,
+                      onSelected: (_) => setState(() => _filter = s),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: applications.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) =>
+                  ErrorView(error: e, onRetry: () => ref.invalidate(myApplicationsProvider)),
+              data: (all) {
+                final list =
+                    _filter == null ? all : all.where((a) => a.status == _filter).toList();
+                return RefreshIndicator(
+                  onRefresh: () async { 
+                   ref.invalidate(myApplicationsProvider);
+                    await ref.read(myApplicationsProvider.future);
+                  },
+                  child: list.isEmpty
+                      ? ListView(children: [
+                          SizedBox(
+                            height: 320,
+                            child: EmptyView(
+                              icon: Icons.assignment_outlined,
+                              title: all.isEmpty ? 'Zatím nemáte žádné přihlášky' : 'Žádné přihlášky v tomto stavu',
+                              message: all.isEmpty
+                                  ? 'Najděte zajímavou pozici v záložce Nabídky.'
+                                  : null,
+                            ),
+                          ),
+                        ])
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                          itemCount: list.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, i) => _ApplicationCard(application: list[i]),
+                        ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ApplicationCard extends StatelessWidget {
+  const _ApplicationCard({required this.application});
+
+  final ApplicationSummary application;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final a = application;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => context.push('/applications/${a.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(a.jobTitle,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  ),
+                  StatusChip(a.status),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(a.companyName),
+              const SizedBox(height: 8),
+              if (a.currentStageName != null && !a.status.isClosed)
+                Row(children: [
+                  Icon(Icons.flag_outlined, size: 16, color: theme.colorScheme.primary),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Aktuální kolo: ${a.currentStageName}'
+                      '${a.currentStageStatus == null ? '' : ' (${a.currentStageStatus!.label})'}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ]),
+              const SizedBox(height: 4),
+              Text('Odesláno ${formatDate(a.submittedAt)}', style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
