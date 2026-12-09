@@ -4,39 +4,44 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Registrace</PageTitle>
-<h1>Registrace</h1>
-<EditForm Model="model" OnValidSubmit="SubmitAsync">
-    <DataAnnotationsValidator />
+<div class="auth-surface">
+    <span class="auth-symbol"><PortalIcon Name="person" /></span>
+    <h1>Registrace</h1>
+    <EditForm Model="model" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
 
-    <label for="first-name">Jméno</label>
-    <InputText id="first-name" autocomplete="given-name" @bind-Value="model.FirstName" />
+        <label for="first-name">Jméno</label>
+        <InputText id="first-name" autocomplete="given-name" @bind-Value="model.FirstName" />
 
-    <label for="last-name">Příjmení</label>
-    <InputText id="last-name" autocomplete="family-name" @bind-Value="model.LastName" />
+        <label for="last-name">Příjmení</label>
+        <InputText id="last-name" autocomplete="family-name" @bind-Value="model.LastName" />
 
-    <label for="email">E-mail</label>
-    <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" />
+        <label for="email">E-mail</label>
+        <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" />
 
-    <label for="password">Heslo (min. 12 znaků, velké a malé písmeno, číslice, speciální znak)</label>
-    <InputText id="password" type="password" autocomplete="new-password" @bind-Value="model.Password" />
+        <label for="password">Heslo</label>
+        <InputText id="password" type="password" autocomplete="new-password" aria-describedby="password-hint" @bind-Value="model.Password" />
+        <p id="password-hint" class="field-hint">Alespoň 12 znaků, velké a malé písmeno, číslice a speciální znak.</p>
 
-    <label for="confirm-password">Potvrzení hesla</label>
-    <InputText id="confirm-password" type="password" autocomplete="new-password" @bind-Value="model.ConfirmPassword" />
+        <label for="confirm-password">Potvrzení hesla</label>
+        <InputText id="confirm-password" type="password" autocomplete="new-password" @bind-Value="model.ConfirmPassword" />
 
-    <label for="role">Typ účtu</label>
-    <InputSelect id="role" @bind-Value="model.Role">
-        <option value="candidate">Uchazeč o zaměstnání</option>
-        <option value="company">Uživatel firmy</option>
-    </InputSelect>
+        <label for="role">Typ účtu</label>
+        <InputSelect id="role" @bind-Value="model.Role">
+            <option value="candidate">Uchazeč o zaměstnání</option>
+            <option value="company">Uživatel firmy</option>
+        </InputSelect>
 
-    <button type="submit" disabled="@busy">Vytvořit účet</button>
+        <button type="submit" disabled="@busy">Vytvořit účet</button>
 
-    <ValidationSummary />
-</EditForm>
-@if (error is not null)
-{
-    <p role="alert">@error</p>
-}
+        <ValidationSummary />
+    </EditForm>
+    @if (error is not null)
+    {
+        <p role="alert">@error</p>
+    }
+    <p class="auth-switch">Už máte účet? <a href="login">Přihlásit se</a></p>
+</div>
 
 @code {
     private readonly RegisterRequest model = new();

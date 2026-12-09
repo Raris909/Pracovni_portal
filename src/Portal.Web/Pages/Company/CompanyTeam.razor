@@ -61,11 +61,11 @@ else
 
             @if (actionError is not null)
             {
-                <p role="alert" style="color: red;">@actionError</p>
+                <p role="alert">@actionError</p>
             }
             @if (actionSuccess is not null)
             {
-                <p role="status" style="color: green;">@actionSuccess</p>
+                <p role="status" class="status-success-text">@actionSuccess</p>
             }
         </section>
         <hr />
@@ -79,6 +79,7 @@ else
         }
         else
         {
+            <div class="table-scroll">
             <table>
                 <thead>
                     <tr>
@@ -116,7 +117,7 @@ else
                                 <td>
                                     @if (member.Role != CompanyMemberRoles.Owner)
                                     {
-                                        <button type="button" disabled="@busy" @onclick="() => RemoveMemberAsync(member.Id)">
+                                        <button type="button" class="btn-danger" disabled="@busy" @onclick="() => RemoveMemberAsync(member.Id)">
                                             Odebrat
                                         </button>
                                     }
@@ -126,6 +127,7 @@ else
                     }
                 </tbody>
             </table>
+            </div>
         }
     </section>
 }

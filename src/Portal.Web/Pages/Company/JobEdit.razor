@@ -24,13 +24,13 @@ else
 {
     @if (error is not null)
     {
-        <p role="alert" style="color: red;">@error</p>
+        <p role="alert">@error</p>
     }
 
-    <EditForm Model="model" OnValidSubmit="SaveAsync">
+    <EditForm class="job-editor" Model="model" OnValidSubmit="SaveAsync">
         <DataAnnotationsValidator />
 
-        <div>
+        <div class="full-field">
             <label for="title">Název pozice</label>
             <InputText id="title" @bind-Value="model.Title" />
         </div>
@@ -94,12 +94,12 @@ else
             <InputDate id="deadline" @bind-Value="deadlineLocalDate" />
         </div>
 
-        <div>
+        <div class="full-field">
             <label for="description">Detailní popis pozice</label>
             <InputTextArea id="description" @bind-Value="model.Description" rows="6" />
         </div>
 
-        <div>
+        <div class="full-field">
             <label for="requirements">Požadavky na uchazeče</label>
             <InputTextArea id="requirements" @bind-Value="model.Requirements" rows="6" />
         </div>

@@ -42,7 +42,7 @@ else
             }
             @if (successMessage is not null)
             {
-                <p role="status" style="color: green;">@successMessage</p>
+                <p role="status" class="status-success-text">@successMessage</p>
             }
 
             <section>
@@ -64,7 +64,7 @@ else
                 }
                 else
                 {
-                    <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: end;">
+                    <div class="field-row">
                         <div>
                             <label for="app-status-select">Změnit stav přihlášky</label>
                             <div class="actions">
@@ -116,7 +116,7 @@ else
                                 }
                                 else
                                 {
-                                    <div style="display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem;">
+                                    <div class="field-row">
                                         @if (attachedCvs.Count > 1)
                                         {
                                             <div>
@@ -160,8 +160,8 @@ else
                                 }
                                 else if (activeAiReview is not null)
                                 {
-                                    <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
-                                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                                    <article class="review-item">
+                                        <div class="detail-header">
                                             <div>
                                                 <strong>AI vyhodnocení shody</strong>
                                                 <small> · @activeAiReview.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
@@ -290,8 +290,8 @@ else
                                             var stageEvaluations = evaluationsByStage.GetValueOrDefault(jobStage.Id) ?? [];
                                             var evalForm = GetOrCreateEvaluationForm(jobStage.Id);
 
-                                            <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1rem;">
-                                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+                                            <article class="review-item">
+                                                <div class="detail-header">
                                                     <div>
                                                         <h3 style="margin: 0;">
                                                             @jobStage.Position. @jobStage.Name
@@ -370,7 +370,7 @@ else
                                                             }
                                                         </div>
 
-                                                        <div style="margin-top: 1rem; padding-top: .75rem; border-top: 1px dashed #ccc;">
+                                                        <div class="interview-section">
                                                             <h4>Hodnocení v tomto kole (@stageEvaluations.Count)</h4>
 
                                                             @if (stageEvaluations.Count == 0)
@@ -381,8 +381,8 @@ else
                                                             {
                                                                 @foreach (var ev in stageEvaluations)
                                                                 {
-                                                                    <div style="background: #f9f9f9; padding: .65rem .85rem; border-radius: 4px; margin-bottom: .5rem;">
-                                                                        <div style="display: flex; justify-content: space-between; align-items: center; gap: .5rem;">
+                                                                    <div class="review-note">
+                                                                        <div class="detail-header">
                                                                             <div>
                                                                                 <strong>@GetMemberName(ev.AuthorMemberId)</strong>
                                                                                 @if (ev.Score.HasValue)
@@ -393,7 +393,7 @@ else
                                                                             </div>
                                                                             @if (!IsApplicationClosed && currentMember?.Id == ev.AuthorMemberId)
                                                                             {
-                                                                                <button type="button" disabled="@busy" @onclick="() => StartEditEvaluation(jobStage.Id, ev)">
+                                                                                <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => StartEditEvaluation(jobStage.Id, ev)">
                                                                                     Upravit moje hodnocení
                                                                                 </button>
                                                                             }
@@ -426,7 +426,7 @@ else
                                                                             </button>
                                                                             @if (evalForm.EditingEvaluationId.HasValue)
                                                                             {
-                                                                                <button type="button" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
+                                                                                <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
                                                                                     Zrušit
                                                                                 </button>
                                                                             }
@@ -451,6 +451,7 @@ else
                                         }
                                         else
                                         {
+                                            <div class="table-scroll">
                                             <table>
                                                 <thead>
                                                     <tr>
@@ -468,7 +469,7 @@ else
                                                             <td>@ApplicationDisplayHelpers.GetDocumentKindLabel(doc.Kind)</td>
                                                             <td>@ApplicationDisplayHelpers.FormatFileSize(doc.SizeBytes)</td>
                                                             <td>
-                                                                <button type="button" disabled="@busy" @onclick="() => DownloadDocumentAsync(doc)">
+                                                                <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => DownloadDocumentAsync(doc)">
                                                                     Stáhnout
                                                                 </button>
                                                             </td>
@@ -476,6 +477,7 @@ else
                                                     }
                                                 </tbody>
                                             </table>
+                                            </div>
                                         }
                                     </section>
 

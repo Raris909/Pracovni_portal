@@ -19,7 +19,7 @@
         }
         @if (successMessage is not null)
         {
-            <p role="status" style="color: green;">@successMessage</p>
+            <p role="status" class="status-success-text">@successMessage</p>
         }
 
         @if (CvDocuments.Count == 0 && !HasExplicitDocumentsParameter)
@@ -36,7 +36,7 @@
         }
         else
         {
-            <div style="display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-bottom: 1rem;">
+            <div class="field-row">
                 <div>
                     <label for="ai-cv-select">Vyberte životopis k analýze</label>
                     <select id="ai-cv-select" @bind="selectedDocumentId">
@@ -83,8 +83,8 @@
         }
         else if (activeReview is not null)
         {
-            <article style="border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-top: .75rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+            <article class="review-item">
+                <div class="detail-header">
                     <div>
                         <strong>Výsledek AI hodnocení</strong>
                         <small> · @activeReview.CreatedAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</small>
@@ -151,6 +151,7 @@
                         @if (result.SectionFeedback is { Count: > 0 })
                         {
                             <h3>Hodnocení jednotlivých sekcí</h3>
+                            <div class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -170,6 +171,7 @@
                                     }
                                 </tbody>
                             </table>
+                            </div>
                         }
                     </div>
                 }

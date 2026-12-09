@@ -28,7 +28,7 @@ else
     }
     @if (successMessage is not null)
     {
-        <p role="status" style="color: green;">@successMessage</p>
+        <p role="status" class="status-success-text">@successMessage</p>
     }
 
     <section>
@@ -107,8 +107,8 @@ else
                         <p style="white-space: pre-line;">@exp.Description</p>
                     }
                     <div class="actions">
-                        <button type="button" disabled="@busy" @onclick="() => StartEditExperience(exp)">Upravit</button>
-                        <button type="button" disabled="@busy" @onclick="() => DeleteExperienceAsync(exp.Id)">Smazat</button>
+                        <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => StartEditExperience(exp)">Upravit</button>
+                        <button type="button" class="btn-danger" disabled="@busy" @onclick="() => DeleteExperienceAsync(exp.Id)">Smazat</button>
                     </div>
                 </article>
             }
@@ -149,7 +149,7 @@ else
                 </button>
                 @if (editingExperienceId.HasValue)
                 {
-                    <button type="button" disabled="@busy" @onclick="CancelEditExperience">Zrušit</button>
+                    <button type="button" class="btn-secondary" disabled="@busy" @onclick="CancelEditExperience">Zrušit</button>
                 }
             </div>
 
@@ -184,8 +184,8 @@ else
                         <span>@edu.StartDate.ToString("MM/yyyy") – @(edu.EndDate?.ToString("MM/yyyy") ?? "současnost")</span>
                     </p>
                     <div class="actions">
-                        <button type="button" disabled="@busy" @onclick="() => StartEditEducation(edu)">Upravit</button>
-                        <button type="button" disabled="@busy" @onclick="() => DeleteEducationAsync(edu.Id)">Smazat</button>
+                        <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => StartEditEducation(edu)">Upravit</button>
+                        <button type="button" class="btn-danger" disabled="@busy" @onclick="() => DeleteEducationAsync(edu.Id)">Smazat</button>
                     </div>
                 </article>
             }
@@ -226,7 +226,7 @@ else
                 </button>
                 @if (editingEducationId.HasValue)
                 {
-                    <button type="button" disabled="@busy" @onclick="CancelEditEducation">Zrušit</button>
+                    <button type="button" class="btn-secondary" disabled="@busy" @onclick="CancelEditEducation">Zrušit</button>
                 }
             </div>
 

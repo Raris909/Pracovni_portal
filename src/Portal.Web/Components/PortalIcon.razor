@@ -1,0 +1,8 @@
+<svg class="icon" aria-hidden="true" focusable="false" fill="none" stroke="currentColor"
+     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+    <use href="@($"icons.svg#{Name}")" />
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

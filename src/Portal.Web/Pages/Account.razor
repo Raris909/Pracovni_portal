@@ -24,7 +24,7 @@ else if (loadError is not null)
 }
 else if (user is not null)
 {
-    <section>
+    <section class="account-section">
         <h2>Informace o účtu</h2>
         <dl>
             <dt>E-mail</dt>
@@ -36,7 +36,7 @@ else if (user is not null)
 
     <hr />
 
-    <section>
+    <section class="account-section">
         <h2>Osobní údaje</h2>
 
         @if (accountError is not null)
@@ -79,7 +79,7 @@ else if (user is not null)
 
     <hr />
 
-    <section>
+    <section class="account-section">
         <h2>Změna hesla</h2>
         <p class="muted-text">
             Nové heslo musí mít alespoň 12 znaků a obsahovat velké písmeno, malé písmeno, číslici a speciální znak.
@@ -127,7 +127,7 @@ else if (user is not null)
 
     <hr />
 
-    <section>
+    <section class="account-section">
         <h2>Deaktivace účtu</h2>
         <p class="muted-text">
             Deaktivací účtu se odhlásíte a nebudete se moci znovu přihlásit.
@@ -152,7 +152,7 @@ else if (user is not null)
             </div>
 
             <label class="checkbox-item">
-                <input type="checkbox" @bind="confirmDeactivation" style="width: auto;" />
+                <input type="checkbox" @bind="confirmDeactivation" />
                 <span>Rozumím, že deaktivací účtu ztratím přístup k tomuto účtu.</span>
             </label>
 

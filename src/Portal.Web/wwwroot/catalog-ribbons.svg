@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 390" preserveAspectRatio="none">
+  <style>
+    :root { --mist:#e8e2ff; --haze:#c4abff; --ice:#b6dfff; --aqua:#8cbaff; --iris:#7767f5; --violet:#a16af4; --pearl:#fbf0ff; --shadow:#6845db; --edge:#fff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --mist:#292446; --haze:#513575; --ice:#6794cf; --aqua:#527fe1; --iris:#6452c4; --violet:#864bc0; --pearl:#b59dda; --shadow:#463290; --edge:#d9d4ff; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="atmosphere" x1="0%" y1="10%" x2="85%" y2="80%"><stop stop-color="var(--mist)" stop-opacity="0"/><stop offset=".54" stop-color="var(--haze)" stop-opacity=".85"/><stop offset="1" stop-color="var(--pearl)" stop-opacity=".1"/></linearGradient>
+    <linearGradient id="silk" x1="23%" y1="90%" x2="68%" y2="12%"><stop stop-color="var(--mist)" stop-opacity="0"/><stop offset=".33" stop-color="var(--ice)"/><stop offset=".6" stop-color="var(--iris)"/><stop offset=".83" stop-color="var(--haze)"/><stop offset="1" stop-color="var(--pearl)"/></linearGradient>
+    <linearGradient id="fold" x1="15%" y1="8%" x2="83%" y2="74%"><stop stop-color="var(--pearl)"/><stop offset=".3" stop-color="var(--haze)"/><stop offset=".62" stop-color="var(--violet)"/><stop offset="1" stop-color="var(--shadow)"/></linearGradient>
+    <linearGradient id="swell" x1="12%" y1="90%" x2="79%" y2="14%"><stop stop-color="var(--haze)" stop-opacity=".1"/><stop offset=".33" stop-color="var(--iris)"/><stop offset=".66" stop-color="var(--aqua)"/><stop offset="1" stop-color="var(--ice)"/></linearGradient>
+    <linearGradient id="hem" x1="25%" y1="90%" x2="78%" y2="10%"><stop stop-color="var(--haze)" stop-opacity="0"/><stop offset=".6" stop-color="var(--haze)"/><stop offset="1" stop-color="var(--iris)"/></linearGradient>
+  </defs>
+  <path fill="url(#atmosphere)" d="M-20-20H285C459 28 478 169 630 179S776 120 865 134V412H-20Z"/>
+  <path fill="url(#silk)" d="M-15 357C84 355 152 142 267 105C365 72 420 184 505 208C579 231 679 164 851 64V401H-15Z"/>
+  <path fill="url(#fold)" d="M267 105C394 55 407 264 488 268C584 274 665 138 771 111C649 155 585 259 502 234C424 211 366 81 267 105Z"/>
+  <path fill="url(#swell)" d="M-8 386C109 409 223 318 336 283C408 260 453 291 505 267C610 220 675 49 852 86V405H-8Z"/>
+  <path fill="url(#hem)" d="M125 411C274 353 345 286 468 293C620 303 676 189 774 201C817 207 843 228 858 244V411Z"/>
+  <g fill="none" stroke="var(--edge)" stroke-opacity=".72" stroke-width="1.3">
+    <path d="M267 105C394 55 407 264 488 268"/>
+    <path d="M422 278C453 278 479 280 505 267C610 220 675 49 852 86"/>
+    <path d="M468 293C620 303 676 189 774 201"/>
+  </g>
+</svg>
