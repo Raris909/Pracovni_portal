@@ -4,50 +4,79 @@
 @inject Portal.Web.Services.AuthSession Session
 @inject NavigationManager Navigation
 
-<header>
-    <nav aria-label="Hlavní navigace">
-        <NavLink href="" Match="NavLinkMatch.All">Pracovní portál</NavLink>
-        @if (Session.User is { } user)
+<a class="skip-link" href="@($"{Navigation.Uri.Split('#')[0]}#main-content")">Přejít na obsah</a>
+<div class="portal-shell">
+    <aside class="app-sidebar">
+        <a class="brand" href=""><img src="portal-mark.svg" width="32" height="32" alt="" />Pracovní portál</a>
+        <button class="menu-toggle btn-secondary" type="button" aria-controls="primary-nav"
+                aria-expanded="@(menuOpen ? "true" : "false")" @onclick="() => menuOpen = !menuOpen">
+            <PortalIcon Name="menu" /> Menu
+        </button>
+        <nav id="primary-nav" class="primary-nav @(menuOpen ? "is-open" : "")" aria-label="Hlavní navigace">
+            <NavLink href="" Match="NavLinkMatch.All"><PortalIcon Name="briefcase" /> Nabídky práce</NavLink>
+            @if (Session.User?.Role == UserRoles.Candidate)
+            {
+                <NavLink href="profile" Match="NavLinkMatch.All"><PortalIcon Name="person" /> Můj profil</NavLink>
+                <NavLink href="profile/cv"><PortalIcon Name="document" /> Životopisy</NavLink>
+                <NavLink href="applications"><PortalIcon Name="layers" /> Moje přihlášky</NavLink>
+            }
+            else if (Session.User?.Role == UserRoles.Company)
+            {
+                <NavLink href="company/jobs"><PortalIcon Name="layers" /> Správa pozic</NavLink>
+                <NavLink href="company/team"><PortalIcon Name="team" /> HR tým</NavLink>
+                <NavLink href="company/profile"><PortalIcon Name="building" /> Profil firmy</NavLink>
+            }
+        </nav>
+    </aside>
+    <header class="utility-bar">
+        <div class="account-nav">
+            <portal-theme-switch>
+                <label class="theme-switch">
+                    <input type="checkbox" role="switch" id="portal-theme" aria-label="Tmavý motiv" />
+                    <span class="switch-track" aria-hidden="true">
+                        <span class="switch-thumb"><PortalIcon Name="sun" /><PortalIcon Name="moon" /></span>
+                    </span>
+                </label>
+            </portal-theme-switch>
+            @if (Session.User is { } user)
+            {
+                <NavLink class="account-link" href="account" title="Můj účet"><PortalIcon Name="person" /><span>@user.FirstName @user.LastName</span><span class="sr-only"> – Můj účet</span></NavLink>
+                <button class="btn-secondary" type="button" disabled="@loggingOut" @onclick="LogoutAsync">Odhlásit se</button>
+            }
+            else
+            {
+                <NavLink class="account-link login-link" href="login" title="Přihlásit se"><PortalIcon Name="person" /><span>Přihlásit se</span></NavLink>
+                <NavLink class="btn-primary" href="register">Registrace</NavLink>
+            }
+        </div>
+    </header>
+    <main id="main-content" tabindex="-1">
+        @if (logoutFailed && Session.User is null)
         {
-            @if (user.Role == UserRoles.Candidate)
-            {
-                <NavLink href="profile" Match="NavLinkMatch.All">Můj profil</NavLink>
-                <NavLink href="profile/cv">Životopisy</NavLink>
-            }
-            @if (user.Role == UserRoles.Company)
-            {
-                <NavLink href="company/jobs">Správa pozic</NavLink>
-                <NavLink href="company/team">HR Tým</NavLink>
-                <NavLink href="company/profile">Profil firmy</NavLink>
-            }
-            else if (user.Role == UserRoles.Candidate)
-            {
-                <NavLink href="applications">Moje přihlášky</NavLink>
-            }
-
-            <NavLink href="account">Můj účet</NavLink>
-            <span>@user.FirstName @user.LastName</span>
-            <button type="button" disabled="@loggingOut" @onclick="LogoutAsync">Odhlásit se</button>
+            <p role="alert">Odhlášení v prohlížeči proběhlo. Serverové ukončení relace se nepodařilo potvrdit.</p>
         }
-        else
-        {
-            <NavLink href="login">Přihlásit se</NavLink>
-            <NavLink href="register">Registrace</NavLink>
-        }
-    </nav>
-</header>
-@if (logoutFailed && Session.User is null)
-{
-    <p role="alert">Odhlášení v prohlížeči proběhlo. Serverové ukončení relace se nepodařilo potvrdit.</p>
-}
-<main>@Body</main>
+        @Body
+    </main>
+</div>
 
 @code {
     private bool loggingOut;
     private bool logoutFailed;
+    private bool menuOpen;
 
-    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
     private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        menuOpen = false;
+        InvokeAsync(StateHasChanged);
+    }
 
     private async Task LogoutAsync()
     {
@@ -58,5 +87,9 @@
             Navigation.NavigateTo("");
     }
 
-    public void Dispose() => Session.Changed -= OnSessionChanged;
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
 }

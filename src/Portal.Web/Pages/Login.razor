@@ -4,17 +4,21 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Přihlášení</PageTitle>
-<h1>Přihlášení</h1>
-<EditForm Model="model" OnValidSubmit="SubmitAsync">
-    <DataAnnotationsValidator />
-    <ValidationSummary />
-    <label for="email">E-mail</label>
-    <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" />
-    <label for="password">Heslo</label>
-    <InputText id="password" type="password" autocomplete="current-password" @bind-Value="model.Password" />
-    <button type="submit" disabled="@busy">Přihlásit se</button>
-</EditForm>
-@if (error is not null) { <p role="alert">@error</p> }
+<div class="auth-surface">
+    <span class="auth-symbol"><PortalIcon Name="person" /></span>
+    <h1>Přihlášení</h1>
+    <EditForm Model="model" OnValidSubmit="SubmitAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <label for="email">E-mail</label>
+        <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" />
+        <label for="password">Heslo</label>
+        <InputText id="password" type="password" autocomplete="current-password" @bind-Value="model.Password" />
+        <button type="submit" disabled="@busy">Přihlásit se</button>
+    </EditForm>
+    @if (error is not null) { <p role="alert">@error</p> }
+    <p class="auth-switch">Ještě nemáte účet? <a href="register">Registrovat se</a></p>
+</div>
 
 @code {
     private readonly LoginRequest model = new();

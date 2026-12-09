@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
+  <style>
+    :root { --iris:#aa92ff; --pink:#debcff; --blue:#8477ed; }
+    @media(prefers-color-scheme:dark) { :root { --iris:#574380; --pink:#6c4a8d; --blue:#444578; } }
+  </style>
+  <defs>
+    <linearGradient id="rear" x1="0%" y1="100%" x2="95%" y2="10%"><stop stop-color="var(--blue)" stop-opacity=".85"/><stop offset="1" stop-color="var(--pink)" stop-opacity=".38"/></linearGradient>
+    <linearGradient id="front" x1="0%" y1="100%" x2="90%" y2="0%"><stop stop-color="var(--iris)" stop-opacity=".35"/><stop offset=".55" stop-color="var(--blue)" stop-opacity=".8"/><stop offset="1" stop-color="var(--pink)" stop-opacity=".6"/></linearGradient>
+  </defs>
+  <path fill="url(#rear)" d="M-20 139C16 105 85 48 109 68C145 99 68 174 7 211L-20 224Z"/>
+  <path fill="url(#front)" d="M-22 221C34 190 96 114 142 122C209 133 131 203 93 250H-22Z"/>
+</svg>

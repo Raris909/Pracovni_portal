@@ -30,7 +30,7 @@ else
     }
     @if (successMessage is not null)
     {
-        <p role="status" style="color: green;">@successMessage</p>
+        <p role="status" class="status-success-text">@successMessage</p>
     }
 
     <section>
@@ -42,6 +42,7 @@ else
         }
         else
         {
+            <div class="table-scroll">
             <table>
                 <thead>
                     <tr>
@@ -64,24 +65,25 @@ else
                             <td>@ApplicationDisplayHelpers.GetStageKindLabel(stage.Kind)</td>
                             <td>@(string.IsNullOrWhiteSpace(stage.Description) ? "—" : stage.Description)</td>
                             <td class="actions">
-                                <button type="button" disabled="@(busy || index == 0)" @onclick="() => MoveStageAsync(index, -1)"
+                                <button type="button" class="btn-secondary" disabled="@(busy || index == 0)" @onclick="() => MoveStageAsync(index, -1)"
                                         title="Posunout nahoru">↑</button>
-                                <button type="button" disabled="@(busy || index == stages.Count - 1)"
+                                <button type="button" class="btn-secondary" disabled="@(busy || index == stages.Count - 1)"
                                         @onclick="() => MoveStageAsync(index, 1)" title="Posunout dolů">↓</button>
                             </td>
                             <td class="actions">
                                 @if (stage.Kind == RecruitmentStageKinds.Interview)
                                 {
-                                    <button type="button" disabled="@busy" @onclick="() => SelectStageForSlotsAsync(stage.Id)">Termíny
+                                    <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => SelectStageForSlotsAsync(stage.Id)">Termíny
                                         pohovorů</button>
                                     }
-                                    <button type="button" disabled="@busy" @onclick="() => StartEditStage(stage)">Upravit</button>
-                                    <button type="button" disabled="@busy" @onclick="() => DeleteStageAsync(stage.Id)">Smazat</button>
+                                    <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => StartEditStage(stage)">Upravit</button>
+                                    <button type="button" class="btn-danger" disabled="@busy" @onclick="() => DeleteStageAsync(stage.Id)">Smazat</button>
                                 </td>
                             </tr>
                         }
                     </tbody>
                 </table>
+                </div>
             }
 
             <h3>@(editingStageId.HasValue ? "Upravit náborové kolo" : "Přidat náborové kolo")</h3>
@@ -114,7 +116,7 @@ else
                     </button>
                     @if (editingStageId.HasValue)
                     {
-                        <button type="button" disabled="@busy" @onclick="CancelEditStage">Zrušit</button>
+                        <button type="button" class="btn-secondary" disabled="@busy" @onclick="CancelEditStage">Zrušit</button>
                     }
                 </div>
 
@@ -156,6 +158,7 @@ else
                         }
                         else
                         {
+                            <div class="table-scroll">
                             <table>
                                 <thead>
                                     <tr>
@@ -209,10 +212,10 @@ else
                                             <td class="actions">
                                                 @if (!slot.IsBooked)
                                                 {
-                                                    <button type="button" disabled="@busy" @onclick="() => StartEditSlot(slot)">Upravit</button>
+                                                    <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => StartEditSlot(slot)">Upravit</button>
                                                     @if (slot.IsActive)
                                                     {
-                                                        <button type="button" disabled="@busy"
+                                                        <button type="button" class="btn-danger" disabled="@busy"
                                                                 @onclick="() => DeactivateSlotAsync(slot.Id)">Deaktivovat</button>
                                                     }
                                                 }
@@ -225,6 +228,7 @@ else
                                     }
                                 </tbody>
                             </table>
+                            </div>
                         }
 
                         <h3>@(editingSlotId.HasValue ? "Upravit pohovorový slot" : "Vypsat nový pohovorový slot")</h3>
@@ -274,8 +278,8 @@ else
 
                                 @if (editingSlotId.HasValue)
                                 {
-                                    <label style="display: flex; gap: .5rem; align-items: center; font-weight: normal;">
-                                        <input type="checkbox" @bind="slotForm.IsActive" style="width: auto;" />
+                                    <label class="checkbox-item">
+                                        <input type="checkbox" @bind="slotForm.IsActive" />
                                         Slot je aktivní (viditelný pro rezervaci)
                                     </label>
                                 }
@@ -286,7 +290,7 @@ else
                                     </button>
                                     @if (editingSlotId.HasValue)
                                     {
-                                        <button type="button" disabled="@busy" @onclick="CancelEditSlot">Zrušit</button>
+                                        <button type="button" class="btn-secondary" disabled="@busy" @onclick="CancelEditSlot">Zrušit</button>
                                     }
                                 </div>
                             </form>

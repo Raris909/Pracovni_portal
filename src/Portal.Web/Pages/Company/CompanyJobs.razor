@@ -37,13 +37,13 @@ else
     }
 
     <div class="actions" style="margin-bottom: 1rem;">
-        <a href="@($"company/{selectedCompanyId}/jobs/new")">+ Vytvořit novou pozici</a>
+        <a class="btn-primary" href="@($"company/{selectedCompanyId}/jobs/new")">Vytvořit novou pozici</a>
         <a class="btn-secondary" href="@($"company/{selectedCompanyId}/applications")">Všichni uchazeči firmy</a>
     </div>
 
     @if (error is not null)
     {
-        <p role="alert" style="color: red;">@error</p>
+        <p role="alert">@error</p>
     }
 
     @if (jobs is null || jobs.Count == 0)
@@ -52,6 +52,7 @@ else
     }
     else
     {
+        <div class="table-scroll">
         <table>
             <thead>
                 <tr>
@@ -94,6 +95,7 @@ else
                     }
                 </tbody>
             </table>
+            </div>
         }
     }
 

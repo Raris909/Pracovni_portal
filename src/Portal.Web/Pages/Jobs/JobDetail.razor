@@ -10,7 +10,7 @@
 
 <PageTitle>@(job?.Title ?? "Detail pozice")</PageTitle>
 
-<p><a class="btn-secondary" href="">← Zpět na nabídky</a></p>
+<p class="back-nav"><a href=""><PortalIcon Name="chevron" /> Zpět na nabídky</a></p>
 
 @if (loading)
 {
@@ -26,28 +26,28 @@ else if (error is not null)
 }
 else if (job is not null)
 {
-    <article>
+    <article class="job-overview">
         <h1>@job.Title</h1>
         <p>
             <strong>@job.Company.Name</strong> · @JobDisplayHelpers.GetWorkModeLabel(job.WorkMode) ·
             @JobDisplayHelpers.GetEmploymentTypeLabel(job.EmploymentType)
         </p>
 
-        <ul>
+        <dl class="job-facts">
             @if (!string.IsNullOrWhiteSpace(job.Location))
             {
-                <li><strong>Lokalita:</strong> @job.Location</li>
+                <dt>Lokalita</dt><dd>@job.Location</dd>
             }
             @if (FormatSalary(job) is { } salary)
             {
-                <li><strong>Mzda:</strong> @salary</li>
+                <dt>Mzda</dt><dd>@salary</dd>
             }
-            <li><strong>Zveřejněno:</strong> @job.PublishedAt.ToLocalTime().ToString("d. M. yyyy")</li>
+            <dt>Zveřejněno</dt><dd>@job.PublishedAt.ToLocalTime().ToString("d. M. yyyy")</dd>
             @if (job.ApplicationDeadline.HasValue)
             {
-                <li><strong>Uzávěrka přihlášek:</strong> @job.ApplicationDeadline.Value.ToLocalTime().ToString("d. M. yyyy")</li>
+                <dt>Uzávěrka přihlášek</dt><dd>@job.ApplicationDeadline.Value.ToLocalTime().ToString("d. M. yyyy")</dd>
             }
-        </ul>
+        </dl>
     </article>
 
     <article>

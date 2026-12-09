@@ -10,7 +10,7 @@
 @inject NavigationManager Navigation
 
 <section>
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem;">
+    <div class="detail-header">
         <h2 style="margin: 0;">Chat k přihlášce</h2>
         @if (conversation is not null)
         {
@@ -41,8 +41,7 @@
             <p role="alert">@error</p>
         }
 
-        <div
-            style="border: 1px solid #ddd; border-radius: 6px; padding: .85rem; background: #fafafa; max-height: 24rem; overflow-y: auto; display: flex; flex-direction: column; gap: .6rem; margin-bottom: .85rem;">
+        <div class="chat-history">
             @if (messages.Count == 0)
             {
                 <p class="muted-text" style="margin: 0;">Zatím zde nejsou žádné zprávy. Napište první zprávu níže.</p>
@@ -52,9 +51,8 @@
                 @foreach (var msg in messages)
                 {
                     var isMine = Session.User?.Id == msg.SenderId;
-                    <div style="@GetMessageBubbleStyle(isMine)">
-                        <div
-                            style="display: flex; justify-content: space-between; gap: .75rem; font-size: .82rem; margin-bottom: .2rem; opacity: .8;">
+                    <div class="chat-message @(isMine ? "mine" : "")">
+                        <div class="chat-meta">
                             <strong>@(isMine ? $"{msg.SenderName} (Já)" : msg.SenderName)</strong>
                             <span>@msg.SentAt.ToLocalTime().ToString("d. M. yyyy HH:mm")</span>
                         </div>
@@ -335,10 +333,6 @@
         HubConnectionState.Connecting or HubConnectionState.Reconnecting => "badge badge-warning",
         _ => "badge badge-muted"
     };
-
-    private static string GetMessageBubbleStyle(bool isMine) => isMine
-        ? "align-self: flex-end; max-width: 78%; background: #e8f1ff; border: 1px solid #bfd7ff; border-radius: 8px; padding: .55rem .8rem;"
-        : "align-self: flex-start; max-width: 78%; background: #ffffff; border: 1px solid #ddd; border-radius: 8px; padding: .55rem .8rem;";
 
     private bool HandleUnauthorized(HttpStatusCode statusCode)
     {

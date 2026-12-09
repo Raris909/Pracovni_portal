@@ -6,113 +6,171 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Pracovní nabídky</PageTitle>
-<h1>Pracovní nabídky</h1>
-
-<form class="search-panel" @onsubmit="ApplyFilters" @onsubmit:preventDefault>
-    <div class="search-row">
-        <label for="search-q">Hledat pozici</label>
-        <input id="search-q" type="search" @bind="searchText" placeholder="Název pozice, technologie, klíčová slova…" />
-    </div>
-
-    <div class="filter-grid">
-        <div>
-            <label for="filter-work-mode">Režim práce</label>
-            <select id="filter-work-mode" @bind="selectedWorkMode">
-                <option value="">Všechny</option>
-                <option value="@WorkModes.Onsite">@JobDisplayHelpers.GetWorkModeLabel(WorkModes.Onsite)</option>
-                <option value="@WorkModes.Hybrid">@JobDisplayHelpers.GetWorkModeLabel(WorkModes.Hybrid)</option>
-                <option value="@WorkModes.Remote">@JobDisplayHelpers.GetWorkModeLabel(WorkModes.Remote)</option>
-            </select>
+<div class="catalog">
+    <header class="catalog-banner">
+        <div class="banner-copy">
+            <h1>Najděte práci,<br /> která vás <span>posune dál.</span></h1>
+            <p>Vyhledejte pozici podle oboru, lokality nebo způsobu práce.</p>
         </div>
-
-        <div>
-            <label for="filter-employment">Typ úvazku</label>
-            <select id="filter-employment" @bind="selectedEmploymentType">
-                <option value="">Všechny</option>
-                <option value="@EmploymentTypes.FullTime">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.FullTime)</option>
-                <option value="@EmploymentTypes.PartTime">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.PartTime)</option>
-                <option value="@EmploymentTypes.Contract">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.Contract)</option>
-                <option value="@EmploymentTypes.Internship">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.Internship)</option>
-            </select>
+        <div class="catalog-search">
+            <div class="search-fields">
+                <label class="search-field" for="search-q">
+                    <PortalIcon Name="search" /><span class="sr-only">Hledat pozici</span>
+                    <input id="search-q" form="job-filters" type="search" @bind="searchText" placeholder="Název pozice nebo klíčové slovo" />
+                </label>
+                <label class="search-field" for="filter-location">
+                    <PortalIcon Name="pin" /><span class="sr-only">Lokalita</span>
+                    <input id="filter-location" form="job-filters" type="text" @bind="locationText" placeholder="Město nebo lokalita" />
+                </label>
+            </div>
+            <button type="submit" form="job-filters" disabled="@loading">Vyhledat <PortalIcon Name="arrow" /></button>
         </div>
+    </header>
 
-        <div>
-            <label for="filter-location">Lokalita</label>
-            <input id="filter-location" type="text" @bind="locationText" placeholder="např. Praha, Brno" />
-        </div>
+    <div class="catalog-layout">
+        <aside class="filter-pane" aria-label="Filtry vyhledávání">
+            <h2 class="filter-title"><PortalIcon Name="filter" /> Filtry</h2>
+            <button type="button" class="filter-toggle" aria-controls="job-filters"
+                    aria-expanded="@(filtersOpen ? "true" : "false")" @onclick="() => filtersOpen = !filtersOpen">
+                <PortalIcon Name="filter" /> Filtry <PortalIcon Name="chevron" />
+            </button>
+            <form id="job-filters" class="search-panel @(filtersOpen ? "is-open" : "")" @onsubmit="ApplyFilters" @onsubmit:preventDefault>
+                <fieldset class="mode-filter">
+                    <legend>Režim práce</legend>
+                    <div class="mode-options">
+                        @foreach (var mode in ModeOptions)
+                        {
+                            <label class="mode-option">
+                                <input name="work-mode" type="radio" value="@mode.Value" checked="@(selectedWorkMode == mode.Value)"
+                                       @onchange="() => selectedWorkMode = mode.Value" />
+                                <span><PortalIcon Name="@mode.Icon" />@mode.Label</span>
+                            </label>
+                        }
+                    </div>
+                </fieldset>
 
-        <div>
-            <label for="filter-salary">Mzda od</label>
-            <input id="filter-salary" type="number" min="0" step="1000" @bind="salaryMinValue" placeholder="např. 60000" />
-        </div>
+                <div>
+                    <label for="filter-employment">Typ úvazku</label>
+                    <select id="filter-employment" @bind="selectedEmploymentType">
+                        <option value="">Všechny</option>
+                        <option value="@EmploymentTypes.FullTime">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.FullTime)</option>
+                        <option value="@EmploymentTypes.PartTime">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.PartTime)</option>
+                        <option value="@EmploymentTypes.Contract">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.Contract)</option>
+                        <option value="@EmploymentTypes.Internship">@JobDisplayHelpers.GetEmploymentTypeLabel(EmploymentTypes.Internship)</option>
+                    </select>
+                </div>
 
-        <div>
-            <label for="filter-sort">Řazení</label>
-            <select id="filter-sort" @bind="selectedSort">
-                <option value="@JobOfferSortOptions.Newest">Nejnovější</option>
-                <option value="@JobOfferSortOptions.SalaryDesc">Nejvyšší mzda</option>
-                <option value="@JobOfferSortOptions.DeadlineAsc">Nejbližší uzávěrka</option>
-            </select>
-        </div>
-    </div>
-
-    <div class="actions">
-        <button type="submit" disabled="@loading">Vyhledat</button>
-        @if (HasActiveFilters)
-        {
-            <button type="button" class="btn-secondary" disabled="@loading" @onclick="ResetFilters">Vymazat filtry</button>
-        }
-    </div>
-</form>
-
-@if (error is not null)
-{
-    <p role="alert">@error</p>
-}
-else if (jobs is null)
-{
-    <p>Načítání nabídek…</p>
-}
-else if (jobs.Count == 0)
-{
-    @if (CurrentOffset > 0)
-    {
-        <p>Na této stránce nejsou žádné další pracovní nabídky.</p>
-        <button type="button" disabled="@loading" @onclick="Previous">Předchozí</button>
-    }
-    else if (HasActiveFilters)
-    {
-        <p>Zadaným filtrům neodpovídá žádná pracovní nabídka.</p>
-        <button type="button" class="btn-secondary" disabled="@loading" @onclick="ResetFilters">Vymazat filtry</button>
-    }
-    else
-    {
-        <p>Zatím nejsou zveřejněné žádné pracovní nabídky.</p>
-    }
-}
-else
-{
-    @foreach (var job in jobs)
-    {
-        <article>
-            <h2><a href="@($"jobs/{job.Id}")">@job.Title</a></h2>
-            <p>
-                <strong>@job.CompanyName</strong>
-                @if (!string.IsNullOrWhiteSpace(job.Location))
+                <div>
+                    <label for="filter-salary">Mzda od</label>
+                    <input id="filter-salary" type="number" min="0" step="1000" @bind="salaryMinValue" placeholder="např. 60000" />
+                </div>
+                <button type="submit" class="btn-secondary" disabled="@loading">Použít filtry</button>
+                @if (HasActiveFilters)
                 {
-                    <span> · @job.Location</span>
+                    <button type="button" class="btn-secondary" disabled="@loading" @onclick="ResetFilters">Vymazat filtry</button>
                 }
-                <span> · @JobDisplayHelpers.GetWorkModeLabel(job.WorkMode)</span>
-            </p>
-        </article>
-    }
-    <div class="actions">
-        <button type="button" disabled="@(CurrentOffset == 0 || loading)" @onclick="Previous">Předchozí</button>
-        <button type="button" disabled="@(jobs.Count < PageSize || loading)" @onclick="Next">Další</button>
+            </form>
+        </aside>
+
+        <section class="catalog-results" aria-labelledby="results-title" aria-busy="@(loading ? "true" : "false")">
+            <div class="results-toolbar">
+                <h2 id="results-title">@(HasActiveFilters ? "Výsledky vyhledávání" : "Pracovní nabídky")</h2>
+                <div class="sort-control"><label for="filter-sort">Řadit podle</label>
+                    <select id="filter-sort" @bind="selectedSort" @bind:after="ApplyFilters" disabled="@loading">
+                        <option value="@JobOfferSortOptions.Newest">Nejnovější</option>
+                        <option value="@JobOfferSortOptions.SalaryDesc">Nejvyšší mzda</option>
+                        <option value="@JobOfferSortOptions.DeadlineAsc">Nejbližší uzávěrka</option>
+                    </select>
+                </div>
+            </div>
+            @if (loadFailed || jobs is null || jobs.Count == 0)
+            {
+                <div class="catalog-state">
+                    <img src="catalog-state.svg" width="146" height="99" alt="" />
+                    @if (loadFailed)
+                    {
+                        <h3 role="alert">Nabídky se nepodařilo načíst</h3>
+                        <p>Zkuste načíst přehled pracovních nabídek znovu.</p>
+                        <button class="btn-secondary" type="button" disabled="@loading" @onclick="() => LoadAsync(BuildApiUrl())"><PortalIcon Name="refresh" /> Zkusit znovu</button>
+                    }
+                    else if (jobs is null)
+                    {
+                        <h3 role="status">Načítání nabídek…</h3>
+                    }
+                    else if (CurrentOffset > 0)
+                    {
+                        <h3>Na této stránce nejsou další nabídky</h3>
+                        <button class="btn-secondary" type="button" disabled="@loading" @onclick="Previous">Předchozí stránka</button>
+                    }
+                    else if (HasActiveFilters)
+                    {
+                        <h3>Žádné odpovídající nabídky</h3>
+                        <p>Zkuste upravit zadané podmínky vyhledávání.</p>
+                        <button type="button" class="btn-secondary" disabled="@loading" @onclick="ResetFilters">Vymazat filtry</button>
+                    }
+                    else
+                    {
+                        <h3>Zatím žádné pracovní nabídky</h3>
+                        <p>Nově zveřejněné pozice najdete na tomto místě.</p>
+                    }
+                </div>
+            }
+            else
+            {
+                <ul class="job-list">
+                    @foreach (var job in jobs)
+                    {
+                        <li @key="job.Id">
+                            <a class="job-row" href="@($"jobs/{job.Id}")">
+                                <span class="job-company">
+                                    <span class="company-mark" data-tone="@CompanyTone(job.CompanyName)" aria-hidden="true">@CompanyInitials(job.CompanyName)</span>
+                                    <span>@job.CompanyName</span>
+                                </span>
+                                <span class="job-summary">
+                                    <strong>@job.Title</strong>
+                                    @if (!string.IsNullOrWhiteSpace(job.Location))
+                                    {
+                                        <span class="location"><PortalIcon Name="pin" />@job.Location</span>
+                                    }
+                                </span>
+                                <span class="work-mode" data-mode="@job.WorkMode">@JobDisplayHelpers.GetWorkModeLabel(job.WorkMode)</span>
+                                <PortalIcon Name="chevron" />
+                            </a>
+                        </li>
+                    }
+                </ul>
+                <nav class="pagination" aria-label="Stránkování nabídek">
+                    <span>Strana @(CurrentOffset / PageSize + 1)</span>
+                    <button class="btn-secondary" type="button" disabled="@(CurrentOffset == 0 || loading)" @onclick="Previous">Předchozí</button>
+                    <button class="btn-secondary" type="button" disabled="@(jobs.Count < PageSize || loading)" @onclick="Next">Další</button>
+                </nav>
+            }
+        </section>
     </div>
-}
+</div>
 
 @code {
+    private static readonly (string Value, string Label, string Icon)[] ModeOptions =
+    [
+        ("", "Všechny", "layers"),
+        (WorkModes.Onsite, "Na pracovišti", "building"),
+        (WorkModes.Hybrid, "Hybridní", "home"),
+        (WorkModes.Remote, "Na dálku", "laptop")
+    ];
+
+    private bool filtersOpen;
+    private static string CompanyInitials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2)
+            .Select(word => StringInfo.GetNextTextElement(word).ToUpperInvariant()));
+
+    private static int CompanyTone(string name)
+    {
+        var tone = 0;
+        foreach (var letter in name)
+            tone = (tone * 3 + char.ToUpperInvariant(letter)) % 5;
+        return tone;
+    }
+
     private const int PageSize = 20;
 
     [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
@@ -131,7 +189,7 @@ else
     private string selectedSort = JobOfferSortOptions.Newest;
 
     private List<JobOfferResponse>? jobs;
-    private string? error;
+    private bool loadFailed;
     private bool loading;
     private string? lastLoadedApiUrl;
 
@@ -168,15 +226,15 @@ else
     private async Task LoadAsync(string apiUrl)
     {
         loading = true;
-        error = null;
+        loadFailed = false;
         try
         {
             jobs = await Http.GetFromJsonAsync<List<JobOfferResponse>>(apiUrl);
             lastLoadedApiUrl = apiUrl;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
         {
-            error = "Nabídky se nepodařilo načíst. Zkuste stránku obnovit.";
+            loadFailed = true;
         }
         finally
         {
