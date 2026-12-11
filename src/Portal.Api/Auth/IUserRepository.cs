@@ -34,8 +34,9 @@ public interface IUserRepository
         string? phone,
         CancellationToken cancellationToken);
 
-    Task UpdatePasswordHashAsync(
+    Task<bool> TryUpdatePasswordHashAsync(
         Guid userId,
+        string expectedPasswordHash,
         string newPasswordHash,
         CancellationToken cancellationToken);
 

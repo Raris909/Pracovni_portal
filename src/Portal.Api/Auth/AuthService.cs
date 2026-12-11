@@ -70,7 +70,15 @@ public sealed class AuthService(
         if (verificationResult == PasswordVerificationResult.SuccessRehashNeeded)
         {
             var newHash = passwordHasher.HashPassword(user, request.Password);
-            await userRepository.UpdatePasswordHashAsync(user.Id, newHash, cancellationToken);
+            if (!await userRepository.TryUpdatePasswordHashAsync(user.Id, passwordHash, newHash, cancellationToken))
+            {
+                var (currentUser, currentHash) = await userRepository.FindWithPasswordHashByIdAsync(user.Id, cancellationToken);
+                if (currentUser is null || currentHash is null
+                    || passwordHasher.VerifyHashedPassword(currentUser, currentHash, request.Password) == PasswordVerificationResult.Failed)
+                    return (null, LoginStatus.InvalidCredentials);
+
+                user = currentUser;
+            }
         }
 
         var auth = tokenService.Create(user);
@@ -103,17 +111,20 @@ public sealed class AuthService(
         ChangePasswordRequest request,
         CancellationToken cancellationToken)
     {
-        var (user, passwordHash) = await userRepository.FindWithPasswordHashByIdAsync(userId, cancellationToken);
-        if (user is null || passwordHash is null)
-            return ChangePasswordStatus.UserNotFound;
+        // A concurrent login can upgrade the hash while the current password stays valid.
+        while (true)
+        {
+            var (user, passwordHash) = await userRepository.FindWithPasswordHashByIdAsync(userId, cancellationToken);
+            if (user is null || passwordHash is null)
+                return ChangePasswordStatus.UserNotFound;
 
-        var verificationResult = passwordHasher.VerifyHashedPassword(user, passwordHash, request.CurrentPassword);
-        if (verificationResult == PasswordVerificationResult.Failed)
-            return ChangePasswordStatus.InvalidCurrentPassword;
+            if (passwordHasher.VerifyHashedPassword(user, passwordHash, request.CurrentPassword) == PasswordVerificationResult.Failed)
+                return ChangePasswordStatus.InvalidCurrentPassword;
 
-        var newHash = passwordHasher.HashPassword(user, request.NewPassword);
-        await userRepository.UpdatePasswordHashAsync(user.Id, newHash, cancellationToken);
-        return ChangePasswordStatus.Success;
+            var newHash = passwordHasher.HashPassword(user, request.NewPassword);
+            if (await userRepository.TryUpdatePasswordHashAsync(user.Id, passwordHash, newHash, cancellationToken))
+                return ChangePasswordStatus.Success;
+        }
     }
 
     public async Task<DeactivateAccountStatus> DeactivateAccountAsync(

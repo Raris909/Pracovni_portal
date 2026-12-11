@@ -1,0 +1,8 @@
+@page "/company/{CompanyId:guid}/applications/{ApplicationId:guid}"
+
+<CompanyApplicationDetail @key="(CompanyId, ApplicationId)" CompanyId="CompanyId" ApplicationId="ApplicationId" />
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+    [Parameter] public Guid ApplicationId { get; set; }
+}

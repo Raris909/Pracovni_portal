@@ -75,6 +75,35 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task HistoryReturnsTheLatestWindowInChronologicalOrder()
+    {
+        using var hr = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        var ctx = await CreateApplicationConversationAsync(hr, candidate);
+        var path = $"/api/chat/conversations/{ctx.ConversationId}/messages";
+
+        await fixture.QueryAsync("""
+            INSERT INTO portal.chat_messages (conversation_id, sender_user_id, body, sent_at)
+            SELECT $1, $2, 'Zpráva ' || number, TIMESTAMPTZ '2000-01-01 00:00:00+00' + number * INTERVAL '1 second'
+            FROM generate_series(1, 105) AS messages(number);
+            """, ctx.ConversationId, ctx.CandidateUser.Id);
+
+        var history = (await hr.GetFromJsonAsync<ChatMessageResponse[]>(path))!;
+        Assert.Equal(Enumerable.Range(6, 100).Select(number => $"Zpráva {number}"), history.Select(message => message.Content));
+
+        using var send = await candidate.PostAsJsonAsync(path, new SendChatMessageRequest("Nová zpráva"));
+        Assert.Equal(HttpStatusCode.Created, send.StatusCode);
+
+        var refreshed = (await hr.GetFromJsonAsync<ChatMessageResponse[]>($"{path}?limit=100"))!;
+        Assert.Equal(Enumerable.Range(7, 99).Select(number => $"Zpráva {number}").Append("Nová zpráva"),
+            refreshed.Select(message => message.Content));
+
+        var before = Uri.EscapeDataString("2000-01-01T01:01:43+01:00");
+        var older = (await hr.GetFromJsonAsync<ChatMessageResponse[]>($"{path}?limit=3&before={before}"))!;
+        Assert.Equal(new[] { "Zpráva 100", "Zpráva 101", "Zpráva 102" }, older.Select(message => message.Content));
+    }
+
+    [Fact]
     public async Task SignalRHub_DeliversMessagesInRealTimeAndPersistsToDatabase()
     {
         using var hr = fixture.CreateClient();

@@ -210,7 +210,7 @@ public sealed class ChatRepository : IChatRepository
             JOIN portal.users u ON u.id = m.sender_user_id
             WHERE m.conversation_id = @ConversationId
               AND (@Before IS NULL OR m.sent_at < @Before)
-            ORDER BY m.sent_at ASC, m.id ASC
+            ORDER BY m.sent_at DESC, m.id DESC
             LIMIT @Limit;
             """;
 
@@ -218,7 +218,7 @@ public sealed class ChatRepository : IChatRepository
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("ConversationId", conversationId);
-        cmd.Parameters.AddWithValue("Before", NpgsqlDbType.TimestampTz, (object?)before ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("Before", NpgsqlDbType.TimestampTz, (object?)before?.ToUniversalTime() ?? DBNull.Value);
         cmd.Parameters.AddWithValue("Limit", clampedLimit);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -233,6 +233,7 @@ public sealed class ChatRepository : IChatRepository
                 SentAt: reader.GetFieldValue<DateTimeOffset>(5)));
         }
 
+        messages.Reverse();
         return messages;
     }
 

@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Portal.Contracts.Auth;
 
 namespace Portal.IntegrationTests;
@@ -69,6 +73,56 @@ public sealed class AccountTests(ApiFixture fixture) : IClassFixture<ApiFixture>
             "/api/auth/login",
             new LoginRequest { Email = auth.User.Email, Password = "UpdatedPass456!" });
         Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangePassword_WithConcurrentLoginRehash_KeepsTheNewPassword(bool pauseLogin)
+    {
+        const string oldPassword = "InitialPass123!";
+        const string newPassword = "UpdatedPass456!";
+        using var client = fixture.CreateClient();
+        var auth = await RegisterAndAuthenticateAsync(client, UserRoles.Candidate, oldPassword);
+        var legacyHasher = new PasswordHasher<UserResponse>(Options.Create(new PasswordHasherOptions
+        {
+            CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2
+        }));
+        await fixture.QueryAsync("UPDATE portal.users SET password_hash = $1 WHERE id = $2",
+            legacyHasher.HashPassword(auth.User, oldPassword), auth.User.Id);
+
+        var pausingHasher = new PausingPasswordHasher(pauseLogin ? oldPassword : newPassword);
+        using var pausedFactory = fixture.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<IPasswordHasher<UserResponse>>(pausingHasher)));
+        using var pausedClient = pausedFactory.CreateClient();
+        pausedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+
+        var login = new LoginRequest { Email = auth.User.Email, Password = oldPassword };
+        var change = new ChangePasswordRequest { CurrentPassword = oldPassword, NewPassword = newPassword };
+        var pausedOperation = pauseLogin
+            ? pausedClient.PostAsJsonAsync("/api/auth/login", login)
+            : pausedClient.PutAsJsonAsync("/api/account/password", change);
+
+        try
+        {
+            await pausingHasher.HashingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using var completed = pauseLogin
+                ? await client.PutAsJsonAsync("/api/account/password", change)
+                : await client.PostAsJsonAsync("/api/auth/login", login);
+            Assert.Equal(pauseLogin ? HttpStatusCode.NoContent : HttpStatusCode.OK, completed.StatusCode);
+        }
+        finally
+        {
+            pausingHasher.ResumeHashing.TrySetResult();
+        }
+
+        using var resumed = await pausedOperation;
+        using var oldLogin = await client.PostAsJsonAsync("/api/auth/login", login);
+        using var newLogin = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Email = auth.User.Email, Password = newPassword });
+        Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, oldLogin.StatusCode);
+        Assert.Equal(pauseLogin ? HttpStatusCode.Unauthorized : HttpStatusCode.NoContent, resumed.StatusCode);
     }
 
     [Fact]
@@ -148,5 +202,22 @@ public sealed class AccountTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
         return auth;
+    }
+
+    private sealed class PausingPasswordHasher(string pausedPassword) : PasswordHasher<UserResponse>
+    {
+        public TaskCompletionSource HashingStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ResumeHashing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override string HashPassword(UserResponse user, string password)
+        {
+            if (password == pausedPassword)
+            {
+                HashingStarted.TrySetResult();
+                ResumeHashing.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            }
+
+            return base.HashPassword(user, password);
+        }
     }
 }

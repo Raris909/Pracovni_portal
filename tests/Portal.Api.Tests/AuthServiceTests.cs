@@ -76,13 +76,17 @@ public sealed class AuthServiceTests
             .Setup(h => h.HashPassword(user, request.Password))
             .Returns("new_upgraded_hash");
 
+        _userRepositoryMock
+            .Setup(r => r.TryUpdatePasswordHashAsync(user.Id, "old_hash", "new_upgraded_hash", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
         var (auth, status) = await _authService.LoginAsync(request, CancellationToken.None);
 
         Assert.Equal(LoginStatus.Success, status);
         Assert.NotNull(auth);
 
         _userRepositoryMock.Verify(
-            r => r.UpdatePasswordHashAsync(user.Id, "new_upgraded_hash", It.IsAny<CancellationToken>()),
+            r => r.TryUpdatePasswordHashAsync(user.Id, "old_hash", "new_upgraded_hash", It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -106,7 +110,8 @@ public sealed class AuthServiceTests
         Assert.NotNull(auth);
 
         _userRepositoryMock.Verify(
-            r => r.UpdatePasswordHashAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            r => r.TryUpdatePasswordHashAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 }

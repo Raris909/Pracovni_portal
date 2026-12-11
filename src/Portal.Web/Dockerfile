@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 WORKDIR /source
 COPY global.json Directory.Build.props ./
 COPY src/Portal.Contracts/Portal.Contracts.csproj src/Portal.Contracts/

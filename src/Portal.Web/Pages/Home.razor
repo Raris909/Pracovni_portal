@@ -118,7 +118,7 @@
             else
             {
                 <ul class="job-list">
-                    @foreach (var job in jobs)
+                    @foreach (var job in jobs.Take(PageSize))
                     {
                         <li @key="job.Id">
                             <a class="job-row" href="@($"jobs/{job.Id}")">
@@ -142,7 +142,7 @@
                 <nav class="pagination" aria-label="Stránkování nabídek">
                     <span>Strana @(CurrentOffset / PageSize + 1)</span>
                     <button class="btn-secondary" type="button" disabled="@(CurrentOffset == 0 || loading)" @onclick="Previous">Předchozí</button>
-                    <button class="btn-secondary" type="button" disabled="@(jobs.Count < PageSize || loading)" @onclick="Next">Další</button>
+                    <button class="btn-secondary" type="button" disabled="@(jobs.Count <= PageSize || loading)" @onclick="Next">Další</button>
                 </nav>
             }
         </section>
@@ -177,9 +177,9 @@
     [SupplyParameterFromQuery(Name = "workMode")] public string? WorkMode { get; set; }
     [SupplyParameterFromQuery(Name = "employmentType")] public string? EmploymentType { get; set; }
     [SupplyParameterFromQuery(Name = "location")] public string? Location { get; set; }
-    [SupplyParameterFromQuery(Name = "salaryMin")] public decimal? SalaryMin { get; set; }
+    [SupplyParameterFromQuery(Name = "salaryMin")] public string? SalaryMin { get; set; }
     [SupplyParameterFromQuery(Name = "sort")] public string? Sort { get; set; }
-    [SupplyParameterFromQuery(Name = "offset")] public int? Offset { get; set; }
+    [SupplyParameterFromQuery(Name = "offset")] public string? Offset { get; set; }
 
     private string? searchText;
     private string selectedWorkMode = "";
@@ -193,27 +193,41 @@
     private bool loading;
     private string? lastLoadedApiUrl;
 
-    private int CurrentOffset => Math.Max(0, Offset ?? 0);
+    private int CurrentOffset =>
+        int.TryParse(Offset, NumberStyles.Integer, CultureInfo.InvariantCulture, out var offset) && offset >= 0
+            ? offset
+            : 0;
 
-    private string ActiveSort => !string.IsNullOrWhiteSpace(Sort) && JobOfferSortOptions.All.Contains(Sort)
-        ? Sort
-        : JobOfferSortOptions.Newest;
+    private decimal? ActiveSalaryMin =>
+        decimal.TryParse(SalaryMin, NumberStyles.Number, CultureInfo.InvariantCulture, out var salary) && salary >= 0
+            ? salary
+            : null;
+
+    private string? ActiveWorkMode => NormalizeOption(WorkMode, WorkModes.All);
+    private string? ActiveEmploymentType => NormalizeOption(EmploymentType, EmploymentTypes.All);
+    private string ActiveSort => NormalizeOption(Sort, JobOfferSortOptions.All) ?? JobOfferSortOptions.Newest;
+
+    private static string? NormalizeOption(string? value, IReadOnlySet<string> allowed)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return normalized is not null && allowed.Contains(normalized) ? normalized : null;
+    }
 
     private bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(Query)
-        || !string.IsNullOrWhiteSpace(WorkMode)
-        || !string.IsNullOrWhiteSpace(EmploymentType)
+        || ActiveWorkMode is not null
+        || ActiveEmploymentType is not null
         || !string.IsNullOrWhiteSpace(Location)
-        || SalaryMin is >= 0
+        || ActiveSalaryMin.HasValue
         || ActiveSort != JobOfferSortOptions.Newest;
 
     protected override async Task OnParametersSetAsync()
     {
         searchText = Query;
-        selectedWorkMode = WorkMode ?? "";
-        selectedEmploymentType = EmploymentType ?? "";
+        selectedWorkMode = ActiveWorkMode ?? "";
+        selectedEmploymentType = ActiveEmploymentType ?? "";
         locationText = Location;
-        salaryMinValue = SalaryMin is >= 0 ? SalaryMin : null;
+        salaryMinValue = ActiveSalaryMin;
         selectedSort = ActiveSort;
 
         var apiUrl = BuildApiUrl();
@@ -258,11 +272,11 @@
     }
 
     private void Previous() =>
-        Navigate(Query, WorkMode, EmploymentType, Location, SalaryMin is >= 0 ? SalaryMin : null, ActiveSort,
+        Navigate(Query, ActiveWorkMode, ActiveEmploymentType, Location, ActiveSalaryMin, ActiveSort,
             Math.Max(0, CurrentOffset - PageSize));
 
     private void Next() =>
-        Navigate(Query, WorkMode, EmploymentType, Location, SalaryMin is >= 0 ? SalaryMin : null, ActiveSort,
+        Navigate(Query, ActiveWorkMode, ActiveEmploymentType, Location, ActiveSalaryMin, ActiveSort,
             CurrentOffset + PageSize);
 
     private void Navigate(
@@ -288,11 +302,12 @@
         var queryParts = new List<string>
         {
             $"offset={CurrentOffset}",
-            $"limit={PageSize}"
+            // The extra result tells us whether another page exists.
+            $"limit={PageSize + 1}"
         };
 
         queryParts.AddRange(BuildFilterQueryParts(
-            Query, WorkMode, EmploymentType, Location, SalaryMin is >= 0 ? SalaryMin : null, ActiveSort));
+            Query, ActiveWorkMode, ActiveEmploymentType, Location, ActiveSalaryMin, ActiveSort));
 
         return "api/jobs?" + string.Join("&", queryParts);
     }

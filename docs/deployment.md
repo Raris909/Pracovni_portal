@@ -4,10 +4,11 @@ Spuštění: [rychlý start](README.md). Konfigurace: [.env.example](../.env.exa
 
 ## Služby
 
-| Služba | Úloha | Veřejné porty | Trvalé volumes |
+| Služba | Úloha | Veřejné porty | Trvalé úložiště |
 | --- | --- | --- | --- |
 | `web` | Caddy, WASM, reverse proxy | 80, 443 | `caddy_data`, `caddy_config` |
-| `api` | REST API, SignalR | Žádné | — |
+| `api` | REST API, SignalR | Žádné | Připojený adresář `artifacts/app_data/private-documents` |
+| `init-documents` | Nastavení vlastníka adresáře s dokumenty před spuštěním API | Žádné | — |
 | `migrate` | Flyway, aktualizace schématu před spuštěním API | Žádné | — |
 | `db` | PostgreSQL 17 | Žádné | `postgres_data` |
 

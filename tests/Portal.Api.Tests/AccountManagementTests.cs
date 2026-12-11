@@ -280,12 +280,14 @@ public sealed class AccountManagementTests
             return Task.FromResult<UserResponse?>(updated);
         }
 
-        public Task UpdatePasswordHashAsync(Guid userId, string newPasswordHash, CancellationToken cancellationToken)
+        public Task<bool> TryUpdatePasswordHashAsync(
+            Guid userId, string expectedPasswordHash, string newPasswordHash, CancellationToken cancellationToken)
         {
-            if (_users.TryGetValue(userId, out var entry) && entry.IsActive)
-                _users[userId] = (entry.User, newPasswordHash, true);
+            if (!_users.TryGetValue(userId, out var entry) || !entry.IsActive || entry.PasswordHash != expectedPasswordHash)
+                return Task.FromResult(false);
 
-            return Task.CompletedTask;
+            _users[userId] = (entry.User, newPasswordHash, true);
+            return Task.FromResult(true);
         }
 
         public Task<bool> DeactivateUserAsync(Guid userId, CancellationToken cancellationToken)

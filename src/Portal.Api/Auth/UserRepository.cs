@@ -131,16 +131,21 @@ public sealed class UserRepository(NpgsqlDataSource database) : IUserRepository
         return ReadUser(reader);
     }
 
-    public async Task UpdatePasswordHashAsync(
+    public async Task<bool> TryUpdatePasswordHashAsync(
         Guid userId,
+        string expectedPasswordHash,
         string newPasswordHash,
         CancellationToken cancellationToken)
     {
-        await using var update = database.CreateCommand(
-            "UPDATE portal.users SET password_hash = $1 WHERE id = $2 AND is_active");
-        update.Parameters.AddWithValue(newPasswordHash);
+        await using var update = database.CreateCommand("""
+            UPDATE portal.users
+            SET password_hash = $3
+            WHERE id = $1 AND password_hash = $2 AND is_active
+            """);
         update.Parameters.AddWithValue(userId);
-        await update.ExecuteNonQueryAsync(cancellationToken);
+        update.Parameters.AddWithValue(expectedPasswordHash);
+        update.Parameters.AddWithValue(newPasswordHash);
+        return await update.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     public async Task<bool> DeactivateUserAsync(

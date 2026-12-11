@@ -138,10 +138,13 @@ else
         set => model.SalaryPeriod = string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    private DateTime? deadlineLocalDate
+    private DateOnly? deadlineLocalDate
     {
-        get => model.ApplicationDeadline?.LocalDateTime;
-        set => model.ApplicationDeadline = value.HasValue ? new DateTimeOffset(value.Value) : null;
+        get => model.ApplicationDeadline is { } deadline ? DateOnly.FromDateTime(deadline.LocalDateTime) : null;
+        set => model.ApplicationDeadline = value is { } date
+            ? new DateTimeOffset(date.ToDateTime(
+                new TimeOnly(23, 59, 59, millisecond: 999, microsecond: 999), DateTimeKind.Local))
+            : null;
     }
 
     protected override async Task OnParametersSetAsync()

@@ -31,6 +31,13 @@ services:
       db:
         condition: service_healthy
 
+  init-documents:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0.16
+    user: "0:0"
+    entrypoint: [chown, 'app:app', /app/App_Data/private-documents]
+    volumes:
+      - &document_storage ./artifacts/app_data/private-documents:/app/App_Data/private-documents
+
   api:
     build:
       context: .
@@ -45,9 +52,11 @@ services:
       GEMINI__APIKEY: ${GEMINI__APIKEY}
       GEMINI__MODEL: ${GEMINI__MODEL}
     volumes:
-      - ./artifacts/app_data:/app/App_Data
+      - *document_storage
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      init-documents:
         condition: service_completed_successfully
     restart: unless-stopped
 

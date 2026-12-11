@@ -63,7 +63,7 @@ public sealed class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Returns the chronological message history for a specific conversation.
+    /// Returns the most recent messages before the optional cutoff, ordered chronologically.
     /// </summary>
     [HttpGet("conversations/{conversationId:guid}/messages")]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
