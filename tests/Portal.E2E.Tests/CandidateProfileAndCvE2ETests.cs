@@ -165,6 +165,11 @@ public sealed class CandidateProfileAndCvE2ETests(PlaywrightFixture fixture)
             await page.GetByRole(AriaRole.Button, new() { Name = "Uložit profil" }).ClickAsync();
             await Expect(page.Locator("p[role='status']")).ToContainTextAsync("Profil byl úspěšně uložen.");
 
+            await page.GetByRole(AriaRole.Link, new() { Name = "Životopisy" }).ClickAsync();
+            await page.SetInputFilesAsync("#cv-file", PortalUiHelpers.CreateValidPdfPayload("filip_cv.pdf"));
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nahrát životopis" }).ClickAsync();
+            await Expect(page.Locator("p[role='status']")).ToContainTextAsync("Životopis byl úspěšně nahrán.");
+
             await page.GetByRole(AriaRole.Link, new() { Name = "Nabídky práce" }).ClickAsync();
             await page.FillAsync("#search-q", runId);
             await page.GetByRole(AriaRole.Button, new() { Name = "Vyhledat" }).ClickAsync();
