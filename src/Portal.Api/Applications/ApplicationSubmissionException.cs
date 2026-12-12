@@ -5,7 +5,8 @@ public enum ApplicationSubmissionErrorKind
     JobOfferNotFoundOrNotOpen,
     AlreadyApplied,
     InvalidDocumentSelection,
-    CandidateProfileNotFound
+    CandidateProfileNotFound,
+    CvRequired,
 }
 
 public sealed class ApplicationSubmissionException : Exception

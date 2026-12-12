@@ -55,7 +55,8 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
             new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Portal"] = database.GetConnectionString(),
-                ["Jwt:SigningKey"] = new string('t', 64)
+                ["Jwt:SigningKey"] = new string('t', 64),
+                ["RateLimiting:AuthPermitLimit"] = "100000"
             }));
     }
 

@@ -13,6 +13,8 @@ public sealed class UpdateAccountRequest : IValidatableObject
     public string LastName { get; set; } = "";
 
     [MaxLength(32)]
+    [RegularExpression(@"^\s*(?:\+?[0-9(][0-9 ()\-]{4,29})?\s*$",
+        ErrorMessage = "Telefon smí obsahovat jen číslice, mezery, +, - a závorky.")]
     public string? Phone { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

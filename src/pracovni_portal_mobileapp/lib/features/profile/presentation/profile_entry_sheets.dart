@@ -117,7 +117,10 @@ class _ExperienceFormState extends ConsumerState<_ExperienceForm> {
   Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
     setState(() => _startMissing = _start == null);
-    if (!valid || _start == null || _dateRangeError(_start, _end, submitted: true) != null) {
+    if (!valid ||
+        _start == null ||
+        _start!.isAfter(DateTime.now()) ||
+        _dateRangeError(_start, _end, submitted: true) != null) {
       setState(() {});
       return;
     }
@@ -168,7 +171,11 @@ class _ExperienceFormState extends ConsumerState<_ExperienceForm> {
           label: 'Od',
           isRequired: true,
           value: _start,
-          errorText: _startMissing ? 'Datum začátku je povinné.' : null,
+          errorText: _startMissing
+              ? 'Datum začátku je povinné.'
+              : (_start != null && _start!.isAfter(DateTime.now())
+                  ? 'Začátek zaměstnání nesmí být v budoucnu.'
+                  : null),
           onChanged: (d) => setState(() {
             _start = d;
             _startMissing = false;

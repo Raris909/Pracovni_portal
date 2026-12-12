@@ -2,17 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/status_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/application_repository.dart';
 import '../domain/application_model.dart';
 
 Color statusColor(BuildContext context, ApplicationStatus s) => switch (s) {
-      ApplicationStatus.accepted => Colors.green,
+      ApplicationStatus.accepted => context.statusColors.success,
       ApplicationStatus.rejected => Theme.of(context).colorScheme.error,
       ApplicationStatus.inProgress => Theme.of(context).colorScheme.primary,
       ApplicationStatus.withdrawn => Theme.of(context).colorScheme.outline,
-      ApplicationStatus.submitted => Colors.orange,
+      ApplicationStatus.submitted => context.statusColors.warning,
     };
 
 class StatusChip extends StatelessWidget {
@@ -87,8 +88,8 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
                 final list =
                     _filter == null ? all : all.where((a) => a.status == _filter).toList();
                 return RefreshIndicator(
-                  onRefresh: () async { 
-                   ref.invalidate(myApplicationsProvider);
+                  onRefresh: () async {
+                    ref.invalidate(myApplicationsProvider);
                     await ref.read(myApplicationsProvider.future);
                   },
                   child: list.isEmpty
@@ -131,10 +132,14 @@ class _ApplicationCard extends StatelessWidget {
     final theme = Theme.of(context);
     final a = application;
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
         onTap: () => context.push('/applications/${a.id}'),
-        child: Padding(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: statusColor(context, a.status), width: 5)),
+          ),
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -167,6 +172,7 @@ class _ApplicationCard extends StatelessWidget {
               Text('Odesláno ${formatDate(a.submittedAt)}', style: theme.textTheme.bodySmall),
             ],
           ),
+        ),
         ),
       ),
     );

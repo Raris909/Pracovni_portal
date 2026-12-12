@@ -129,8 +129,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                       controller: _input,
                       minLines: 1,
                       maxLines: 5,
+                      maxLength: 4000,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: const InputDecoration(
+                        counterText: '',
                         hintText: 'Napište zprávu…',
                         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                         border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
@@ -176,7 +178,15 @@ class _Bubble extends StatelessWidget {
         margin: EdgeInsets.only(top: showName ? 10 : 2),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(isMe ? 18 : 4),
+            bottomRight: Radius.circular(isMe ? 4 : 18),
+          ),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -4,10 +4,6 @@ import 'package:signalr_netcore/signalr_client.dart';
 
 import '../config/app_config.dart';
 
-/// Thin wrapper around the `/hubs/chat` SignalR connection (see `ChatHub.cs`).
-///
-/// Server contract: `JoinConversation(conversationId)` subscribes to the
-/// conversation group, the server pushes `ReceiveMessage(message)` events.
 class ChatHubClient {
   ChatHubClient({required Future<String?> Function() tokenProvider})
       : _tokenProvider = tokenProvider;

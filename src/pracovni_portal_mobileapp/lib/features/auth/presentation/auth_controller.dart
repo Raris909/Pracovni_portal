@@ -75,15 +75,26 @@ class AuthController extends Notifier<AuthState> {
     state = AuthState.authenticated(session);
   }
 
+  /// User-initiated sign-out: revoke the token on the server first (best effort), then forget it.
   Future<void> logout() async {
+    try {
+      await ref.read(authRepositoryProvider).logout().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Offline or already expired – the local sign-out must succeed regardless.
+    }
+    await _clearSession();
+  }
+
+  Future<void> _clearSession() async {
     await _storage.clear();
     state = const AuthState.unauthenticated();
   }
 
   /// Called by the HTTP layer when the API rejects the stored token (JWT lifetime is 30 min).
+  /// The token is already invalid on the server, so only the local session is cleared.
   void sessionExpired() {
     if (state.status == AuthStatus.authenticated) {
-      logout();
+      _clearSession();
     }
   }
 }

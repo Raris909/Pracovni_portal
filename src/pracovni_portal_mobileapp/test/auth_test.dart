@@ -36,6 +36,11 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<AuthSession> login({required String email, required String password}) async => _session;
 
+  int logoutCalls = 0;
+
+  @override
+  Future<void> logout() async => logoutCalls++;
+
   @override
   Future<AuthSession> registerCandidate({
     required String firstName,
@@ -47,10 +52,10 @@ class _FakeAuthRepository implements AuthRepository {
       _session;
 }
 
-ProviderContainer _container(_MemoryStorage storage, String role) {
+ProviderContainer _container(_MemoryStorage storage, String role, [_FakeAuthRepository? repo]) {
   final container = ProviderContainer(overrides: [
     tokenStorageProvider.overrideWithValue(storage),
-    authRepositoryProvider.overrideWithValue(_FakeAuthRepository(role)),
+    authRepositoryProvider.overrideWithValue(repo ?? _FakeAuthRepository(role)),
   ]);
   addTearDown(container.dispose);
   return container;
@@ -98,6 +103,38 @@ void main() {
     await controller.logout();
     expect(container.read(authControllerProvider).status, AuthStatus.unauthenticated);
     expect(storage.stored, isNull);
+  });
+
+  test('logout revokes the token on the server and clears the local session', () async {
+    final storage = _MemoryStorage();
+    final repo = _FakeAuthRepository('candidate');
+    final container = _container(storage, 'candidate', repo);
+    final controller = container.read(authControllerProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+    await controller.login('a@b.cz', 'heslo');
+    expect(storage.stored, isNotNull);
+
+    await controller.logout();
+
+    expect(repo.logoutCalls, 1);
+    expect(storage.stored, isNull);
+    expect(container.read(authControllerProvider).status, AuthStatus.unauthenticated);
+  });
+
+  test('expired session is cleared locally without calling the server', () async {
+    final storage = _MemoryStorage();
+    final repo = _FakeAuthRepository('candidate');
+    final container = _container(storage, 'candidate', repo);
+    final controller = container.read(authControllerProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+    await controller.login('a@b.cz', 'heslo');
+
+    controller.sessionExpired();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(repo.logoutCalls, 0);
+    expect(storage.stored, isNull);
+    expect(container.read(authControllerProvider).status, AuthStatus.unauthenticated);
   });
 
   testWidgets('login form validates empty input', (tester) async {

@@ -133,9 +133,21 @@ class _Header extends StatelessWidget {
       if (profile.headline != null && profile.headline!.isNotEmpty) profile.headline!,
       if (profile.location != null) profile.location!,
     ].join(' • ');
-    return Row(
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
       children: [
-        CircleAvatar(radius: 32, child: Text(profile.initials, style: const TextStyle(fontSize: 22))),
+        CircleAvatar(
+          radius: 34,
+          backgroundColor: theme.colorScheme.primary,
+          foregroundColor: theme.colorScheme.onPrimary,
+          child: Text(profile.initials,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+        ),
         const SizedBox(width: 16),
         Expanded(
           child: Column(
@@ -152,6 +164,7 @@ class _Header extends StatelessWidget {
           ),
         ),
       ],
+    ),
     );
   }
 }

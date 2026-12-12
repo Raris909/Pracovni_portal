@@ -191,6 +191,12 @@ public sealed class ApplicationSubmissionService : IApplicationSubmissionService
         }
 
         // 6. Verify all selected documents belong to this candidate
+        if (docsToAttach.Count == 0)
+        {
+            throw new ApplicationSubmissionException(
+                ApplicationSubmissionErrorKind.CvRequired,
+                "Pro odeslání přihlášky je nutné nahrát a přiložit životopis.");
+        }
         if (docsToAttach.Count > 0)
         {
             const string verifyDocsSql = """

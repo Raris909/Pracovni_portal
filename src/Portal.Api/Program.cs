@@ -23,6 +23,7 @@ using Portal.Api.Profiles;
 using Portal.Api.Recruitment;
 using Portal.Api.Profiles.Storage;
 using Portal.Contracts.Auth;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,6 +37,29 @@ if (builder.Environment.IsDevelopment())
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.AddPolicy("auth", httpContext =>
+    {
+        // Read per request so tests (and deployments) can override the limit through configuration.
+        var permitLimit = httpContext.RequestServices.GetRequiredService<IConfiguration>()
+            .GetValue<int?>("RateLimiting:AuthPermitLimit") ?? 10;
+
+        // Behind Caddy the real client address arrives in X-Forwarded-For (Caddy overwrites any value sent by the client).
+        var forwarded = httpContext.Request.Headers["X-Forwarded-For"].ToString().Split(',')[0].Trim();
+        var key = !string.IsNullOrEmpty(forwarded)
+            ? forwarded
+            : httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+});
 
 builder.Services.AddOptions<JwtOptions>().BindConfiguration("Jwt")
     .ValidateDataAnnotations().ValidateOnStart();
@@ -179,6 +203,7 @@ app.UseExceptionHandler();
 if (app.Environment.IsDevelopment())
     app.UseCors();
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

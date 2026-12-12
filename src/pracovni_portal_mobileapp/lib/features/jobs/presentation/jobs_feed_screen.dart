@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/widgets/company_avatar.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../domain/job_offer_model.dart';
 import 'jobs_feed_controller.dart';
@@ -164,16 +165,13 @@ class _JobCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         onTap: () => context.push('/jobs/${job.id}'),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              CircleAvatar(
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(job.companyName.isEmpty ? '?' : job.companyName[0].toUpperCase()),
-              ),
+              CompanyAvatar(name: job.companyName),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

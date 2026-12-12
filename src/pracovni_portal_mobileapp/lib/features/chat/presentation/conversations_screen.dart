@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/utils/formatters.dart';
+import '../../../shared/widgets/company_avatar.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/chat_repository.dart';
 
@@ -40,9 +41,7 @@ class ConversationsScreen extends ConsumerWidget {
                   itemBuilder: (context, i) {
                     final c = list[i];
                     return ListTile(
-                      leading: CircleAvatar(
-                        child: Text(c.companyName.isEmpty ? '?' : c.companyName[0].toUpperCase()),
-                      ),
+                      leading: CompanyAvatar(name: c.companyName),
                       title: Text(c.companyName, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(
                         c.lastMessage == null

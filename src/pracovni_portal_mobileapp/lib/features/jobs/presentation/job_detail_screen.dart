@@ -8,6 +8,7 @@ import '../../../shared/widgets/state_views.dart';
 import '../../applications/data/application_repository.dart';
 import '../../chat/data/chat_repository.dart';
 import '../../profile/data/profile_repository.dart';
+import '../../profile/domain/candidate_profile_model.dart';
 import '../domain/job_offer_model.dart';
 import 'jobs_feed_controller.dart';
 
@@ -150,6 +151,13 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
   }
 
   Future<void> _submit() async {
+    final cvs = (ref.read(documentsProvider).valueOrNull ?? const <CandidateDocument>[])
+        .where((d) => d.isCv)
+        .toList();
+    if (cvs.isEmpty || (_selected.isEmpty && !cvs.any((d) => d.isCurrentCv))) {
+      setState(() => _error = 'Pro odeslání přihlášky nahrajte životopis.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -160,7 +168,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             coverMessage: _message.text,
             documentIds: _selected.toList(),
           );
-                ref
+      ref
         ..invalidate(myApplicationsProvider)
         ..invalidate(conversationsProvider);
       if (!mounted) return;
@@ -194,6 +202,9 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
       }
     });
 
+    final cvList = (docs.valueOrNull ?? const <CandidateDocument>[]).where((d) => d.isCv).toList();
+    final canApply = cvList.isNotEmpty && (_selected.isNotEmpty || cvList.any((d) => d.isCurrentCv));
+
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
@@ -208,6 +219,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             TextField(
               controller: _message,
               maxLines: 4,
+              maxLength: 5000,
               decoration: const InputDecoration(
                 labelText: 'Průvodní zpráva (nepovinné)',
                 alignLabelWithHint: true,
@@ -219,13 +231,11 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
               loading: () => const Padding(
                   padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
               error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(documentsProvider)),
-              data: (list) => list.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                          'Zatím nemáte nahrané žádné CV. Přihlášku můžete odeslat i bez něj, '
-                          'ale doporučujeme ho nejdřív nahrát v profilu.'),
-                    )
+              data: (list) => cvList.isEmpty
+                  ? _NoCvNotice(onUpload: () {
+                      Navigator.pop(context);
+                      widget.parentContext.go('/profile/cv');
+                    })
                   : Column(children: [
                       for (final d in list)
                         CheckboxListTile(
@@ -251,7 +261,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             ],
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _busy ? null : _submit,
+              onPressed: (_busy || !canApply) ? null : _submit,
               child: _busy
                   ? const SizedBox(
                       height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
@@ -259,6 +269,42 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Shown instead of the document list when the candidate has not uploaded any CV yet.
+class _NoCvNotice extends StatelessWidget {
+  const _NoCvNotice({required this.onUpload});
+
+  final VoidCallback onUpload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Nemáte nahraný životopis',
+              style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onErrorContainer)),
+          const SizedBox(height: 4),
+          Text('Přihlášku nelze odeslat bez životopisu. Nahrajte ho v profilu (PDF nebo DOCX).',
+              style: TextStyle(color: scheme.onErrorContainer)),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: onUpload,
+            icon: const Icon(Icons.upload_file),
+            label: const Text('Nahrát životopis'),
+          ),
+        ],
       ),
     );
   }

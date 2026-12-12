@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -139,8 +140,14 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
           TextFormField(
             controller: _phone,
             keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Telefon'),
-            validator: (v) => Validators.optional(v, maxLength: 30, label: 'Telefon'),
+            maxLength: 30,
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]'))],
+            decoration: const InputDecoration(
+              labelText: 'Telefon',
+              hintText: '+420 777 123 456',
+              counterText: '',
+            ),
+            validator: Validators.phone,
           ),
           const SizedBox(height: 12),
           Row(

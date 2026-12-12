@@ -352,6 +352,7 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.OK, (await hr.PostAsync($"/api/companies/{company.Company.Id}/jobs/{job.Id}/publish", null)).StatusCode);
 
         var candAuth = await RegisterAsync(candidate, UserRoles.Candidate);
+        await UploadCvAsync(candidate);
         var appResp = await candidate.PostAsJsonAsync(
             $"/api/jobs/{job.Id}/applications",
             new SubmitJobApplicationBodyRequest("Zájem o pozici"));
@@ -362,6 +363,17 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.NotNull(detail.ConversationId);
 
         return new(hrAuth.User, hrAuth.AccessToken, candAuth.User, candAuth.AccessToken, company.Company.Id, app.Id, detail.ConversationId.Value);
+    }
+
+    private static async Task UploadCvAsync(HttpClient client)
+    {
+        using var form = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent("%PDF-1.7 chat-test"u8.ToArray());
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+        form.Add(fileContent, "file", "cv.pdf");
+
+        var response = await client.PostAsync("/api/profile/cv?setAsCurrent=true", form);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     private static async Task<AuthResponse> RegisterAsync(HttpClient client, string role)

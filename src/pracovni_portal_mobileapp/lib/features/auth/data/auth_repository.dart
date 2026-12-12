@@ -43,6 +43,9 @@ class AuthRepository {
       return AuthSession.fromJson(response.data!);
     });
   }
+
+  /// `POST /api/auth/logout` – revokes the access token on the server and closes its chat connections.
+  Future<void> logout() => apiCall(() => _dio.post('/api/auth/logout'));
 }
 
 final authRepositoryProvider =

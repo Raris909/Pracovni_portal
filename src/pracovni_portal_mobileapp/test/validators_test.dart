@@ -26,12 +26,38 @@ void main() {
     });
   });
 
+  group('Validators.phone', () {
+    test('accepts empty and normal phone numbers', () {
+      expect(Validators.phone(''), isNull);
+      expect(Validators.phone(null), isNull);
+      expect(Validators.phone('+420 777 123 456'), isNull);
+      expect(Validators.phone('777123456'), isNull);
+      expect(Validators.phone('(02) 1234-5678'), isNull);
+    });
+
+    test('rejects letters and other characters', () {
+      expect(Validators.phone('abc123456'), isNotNull);
+      expect(Validators.phone('777 123 45x'), isNotNull);
+      expect(Validators.phone('777#123456'), isNotNull);
+      expect(Validators.phone('777+123456'), isNotNull);
+    });
+
+    test('rejects too short and too long numbers', () {
+      expect(Validators.phone('12345'), isNotNull);
+      expect(Validators.phone('1234567890123456'), isNotNull);
+      expect(Validators.phone('1' * 31), isNotNull);
+    });
+  });
+
   group('Other validators', () {
     test('country code is two upper case letters', () {
       expect(Validators.countryCode(''), isNull);
       expect(Validators.countryCode('CZ'), isNull);
       expect(Validators.countryCode('cz'), isNotNull);
       expect(Validators.countryCode('CZE'), isNotNull);
+      expect(Validators.countryCode('XX'), isNotNull);
+      expect(Validators.countryCode('SK'), isNull);
+      expect(Validators.isoCountryCodes.length, 249);
     });
 
     test('required honours max length', () {

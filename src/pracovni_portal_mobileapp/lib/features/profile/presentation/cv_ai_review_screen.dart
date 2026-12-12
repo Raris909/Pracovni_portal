@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/theme/status_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/profile_repository.dart';
@@ -121,8 +122,12 @@ String _statusLabel(CvReviewStatus s) => switch (s) {
       CvReviewStatus.failed => 'Selhalo',
     };
 
-Color _scoreColor(int score) =>
-    score >= 75 ? Colors.green : (score >= 50 ? Colors.orange : Colors.red);
+Color _scoreColor(BuildContext context, int score) {
+  final colors = context.statusColors;
+  return score >= 75
+      ? colors.success
+      : (score >= 50 ? colors.warning : Theme.of(context).colorScheme.error);
+}
 
 class _ScoreBadge extends StatelessWidget {
   const _ScoreBadge({required this.score, required this.status});
@@ -139,9 +144,9 @@ class _ScoreBadge extends StatelessWidget {
       );
     }
     return CircleAvatar(
-      backgroundColor: _scoreColor(score!).withValues(alpha: 0.15),
+      backgroundColor: _scoreColor(context, score!).withValues(alpha: 0.15),
       child: Text('$score',
-          style: TextStyle(color: _scoreColor(score!), fontWeight: FontWeight.bold)),
+          style: TextStyle(color: _scoreColor(context, score!), fontWeight: FontWeight.bold)),
     );
   }
 }
@@ -175,11 +180,11 @@ class _ReviewDetail extends ConsumerWidget {
                     if (r.score != null) ...[
                       Text('${r.score} / 100',
                           style: theme.textTheme.displayMedium?.copyWith(
-                              color: _scoreColor(r.score!), fontWeight: FontWeight.bold)),
+                              color: _scoreColor(context, r.score!), fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       LinearProgressIndicator(
                         value: r.score! / 100,
-                        color: _scoreColor(r.score!),
+                        color: _scoreColor(context, r.score!),
                         minHeight: 8,
                         borderRadius: BorderRadius.circular(4),
                       ),
@@ -212,14 +217,14 @@ class _ReviewDetail extends ConsumerWidget {
               if (result.strengths.isNotEmpty)
                 _BulletCard(
                   icon: Icons.check_circle_outline,
-                  color: Colors.green,
+                  color: context.statusColors.success,
                   title: 'Silné stránky',
                   items: result.strengths,
                 ),
               if (result.improvements.isNotEmpty)
                 _BulletCard(
                   icon: Icons.lightbulb_outline,
-                  color: Colors.amber.shade800,
+                  color: context.statusColors.warning,
                   title: 'Doporučení ke zlepšení',
                   items: result.improvements,
                 ),
@@ -242,7 +247,7 @@ class _ReviewDetail extends ConsumerWidget {
                           ? null
                           : Text('${s.score}',
                               style: theme.textTheme.titleLarge
-                                  ?.copyWith(color: _scoreColor(s.score!))),
+                                  ?.copyWith(color: _scoreColor(context, s.score!))),
                     ),
                   ),
               ],

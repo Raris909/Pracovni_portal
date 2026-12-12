@@ -59,17 +59,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(Icons.work_rounded, size: 56, color: theme.colorScheme.primary),
-                    const SizedBox(height: 12),
+                    Center(
+                      child: Container(
+                        width: 84,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: Icon(Icons.work_rounded,
+                            size: 44, color: theme.colorScheme.onPrimaryContainer),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     Text('Pracovní portál',
-                        textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     Text('Přihlášení uchazeče',
-                        textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyLarge
+                            ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                     const SizedBox(height: 32),
                     TextFormField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       autofillHints: const [AutofillHints.email],
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(labelText: 'E-mail'),

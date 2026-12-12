@@ -34,6 +34,10 @@ public sealed class AuthService(
     IPasswordHasher<UserResponse> passwordHasher,
     TokenService tokenService)
 {
+    // Used only to spend the same time on unknown e-mails as on real password checks.
+    private static readonly PasswordHasher<object> TimingHasher = new();
+    private static readonly string TimingHash = TimingHasher.HashPassword(new object(), "timing-equalisation");
+
     public async Task<(AuthResponse? Auth, RegisterUserStatus Status)> RegisterAsync(
         RegisterRequest request,
         CancellationToken cancellationToken)
@@ -61,7 +65,11 @@ public sealed class AuthService(
     {
         var (user, passwordHash) = await userRepository.FindByEmailAsync(request.Email, cancellationToken);
         if (user is null || passwordHash is null)
+        {
+            // Same work as a real check, so response time does not reveal whether the e-mail exists.
+            TimingHasher.VerifyHashedPassword(new object(), TimingHash, request.Password);
             return (null, LoginStatus.InvalidCredentials);
+        }
 
         var verificationResult = passwordHasher.VerifyHashedPassword(user, passwordHash, request.Password);
         if (verificationResult == PasswordVerificationResult.Failed)
