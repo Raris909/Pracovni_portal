@@ -71,6 +71,9 @@ flowchart TD
 | `POST /api/profile/education` | Aktivní účet `candidate` | Přidání záznamu o vzdělání, `201` + `Location` detailu |
 | `PUT /api/profile/education/{id}` | Aktivní účet `candidate` | Úprava záznamu o vzdělání, cizí či neexistující `404` |
 | `DELETE /api/profile/education/{id}` | Aktivní účet `candidate` | Smazání záznamu o vzdělání, `204`, cizí či neexistující `404` |
+| `POST /api/profiles/me/cv-reviews` *(alias `/api/profile/cv/reviews`)* | Aktivní účet `candidate`, rate limit `ai-cv-review` | Spuštění AI analýzy vybraného nebo aktuálního CV; `200`, nenalezeno `404`, limit `429` |
+| `GET /api/profiles/me/cv-reviews` *(alias `/api/profile/cv/reviews`)* | Aktivní účet `candidate` | Historie AI hodnocení vlastních životopisů |
+| `GET /api/profiles/me/cv-reviews/{id}` *(alias `/api/profile/cv/reviews/{id}`)* | Aktivní účet `candidate` | Detail AI hodnocení CV; cizí či neexistující `404` |
 | `POST /api/companies` | Aktivní účet `company` | Vytvoření firmy a členství zakladatele `owner` v jedné transakci; `201` + detail, duplicita registračního čísla v zemi `409` |
 | `GET /api/companies` | JWT `company` | Seznam firem s vlastním aktivním členstvím a aktivním firemním účtem |
 | `GET /api/companies/{companyId}` | Aktivní účet `company` a členství | Firma a vlastní členství; nepřístupná či neexistující firma `404` |
@@ -89,6 +92,9 @@ flowchart TD
 | `GET /api/companies/{companyId}/applications/{applicationId}/stages/{stageId}/evaluations` | Aktivní účet `company` a členství | Interní HR hodnocení přiřazeného kola |
 | `POST /api/companies/{companyId}/applications/{applicationId}/stages/{stageId}/evaluations` | Aktivní účet `company` a členství | Nové hodnocení s volitelným skóre a povinnou poznámkou; `201` |
 | `PUT /api/companies/{companyId}/applications/{applicationId}/stages/{stageId}/evaluations/{evaluationId}` | Aktivní účet `company`, členství a autorství | Úprava vlastního hodnocení; cizí autor `403`, ukončená přihláška `409` |
+| `POST /api/companies/{companyId}/applications/{applicationId}/cv-reviews` | Aktivní účet `company` a členství, rate limit `ai-cv-review` | Spuštění AI analýzy shody CV s požadavky pozice; `200`, nenalezeno `404`, limit `429` |
+| `GET /api/companies/{companyId}/applications/{applicationId}/cv-reviews` | Aktivní účet `company` a členství | Historie AI analýz shody k přihlášce |
+| `GET /api/companies/{companyId}/applications/{applicationId}/cv-reviews/{id}` | Aktivní účet `company` a členství | Detail AI analýzy shody; neexistující `404` |
 | `GET /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots` | Aktivní účet `company` a členství | Aktivní i neaktivní termíny kola typu pohovor |
 | `POST /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots` | Aktivní účet `company` a členství | Nový termín aktivního HR stejné firmy; `201`, překryv `409` |
 | `PUT /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots/{slotId}` | Aktivní účet `company` a členství | Úprava termínu nebo jeho reaktivace; překryv či rezervace `409` |
@@ -108,7 +114,7 @@ flowchart TD
 | `/hubs/chat` (SignalR) | JWT | Živý chat. Při doručení zprávy se kontroluje aktuální přístup příjemců ke konverzaci. |
 | `GET /health/live` | Veřejný | Běh procesu API |
 | `GET /health/ready` | Veřejný | Spojení s DB a přítomnost rolí `candidate` a `company`; při chybě `503` |
-| `GET /openapi/v1.json` | Jen Development | OpenAPI JSON specifikace |
+| `GET /swagger/v1/swagger.json` | Jen Development | OpenAPI JSON specifikace |
 | `GET /swagger` | Jen Development | Swagger UI |
 
 - JSON: `camelCase`; validační a aplikační chyby: Problem Details (`application/problem+json`).
@@ -125,6 +131,8 @@ flowchart TD
 - Odhlášení odvolá předložený token podle `jti`. Ostatní přihlášení stejného účtu zůstávají platná.
 - SignalR přijímá `access_token` v query pouze pod `/hubs/chat`. Po vypršení tokenu server ukončí spojení.
 - Správu HR týmu provádí `owner` nebo `admin`; členství vlastníka je chráněné proti smazání i změně role.
+- AI analýza CV (`GeminiCvAnalysisClient`): API klíč se posílá v hlavičce `x-goog-api-key` (ne v URL), timeout HTTP klienta je 45 s, extrakce `.docx` blokuje DTD/XXE a omezuje velikost rozbaleného XML (5 MB), systémové instrukce jsou oddělené (`system_instruction`) a interní výjimky se klientovi maskují řízenou hláškou.
+- Rate limiting (`ai-cv-review`): `POST` endpointy AI analýz omezují požadavky na 10 za minutu na uživatele (`429 Too Many Requests` s hlavičkou `Retry-After`).
 
 ## Pravidla pro další vývoj
 

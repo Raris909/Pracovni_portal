@@ -86,8 +86,14 @@ public sealed class LocalFileSystemDocumentStorage : IDocumentStorage
     {
         var relativePath = storageKey.Replace('/', Path.DirectorySeparatorChar);
         var combined = Path.GetFullPath(Path.Combine(_rootPath, relativePath));
+        var rootWithSeparator = _rootPath.EndsWith(Path.DirectorySeparatorChar)
+            ? _rootPath
+            : _rootPath + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
-        if (!combined.StartsWith(_rootPath, StringComparison.OrdinalIgnoreCase))
+        if (!combined.StartsWith(rootWithSeparator, comparison))
         {
             throw new InvalidOperationException("Invalid storage key path traversal attempt.");
         }

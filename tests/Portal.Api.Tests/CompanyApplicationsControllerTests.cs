@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Portal.Api.Applications;
+using Portal.Api.Profiles.Storage;
 using Portal.Contracts.Applications;
 using Portal.Contracts.Auth;
 using Xunit;
@@ -15,10 +16,13 @@ public sealed class CompanyApplicationsControllerTests
     private readonly Guid _companyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Mock<ICompanyApplicationRepository> _appRepoMock = new();
+    private readonly Mock<IDocumentStorage> _storageMock = new();
 
     private CompanyApplicationsController CreateController(Guid? authenticatedUserId = null)
     {
-        var controller = new CompanyApplicationsController(_appRepoMock.Object);
+        var controller = new CompanyApplicationsController(
+            _appRepoMock.Object,
+            _storageMock.Object);
 
         var claims = new List<Claim>();
         var effectiveUserId = authenticatedUserId ?? _userId;

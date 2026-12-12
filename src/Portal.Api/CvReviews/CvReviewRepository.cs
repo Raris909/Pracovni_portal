@@ -174,10 +174,12 @@ public sealed class CvReviewRepository : ICvReviewRepository
             SELECT m.id
             FROM portal.company_members m
             JOIN portal.users u ON u.id = m.user_id
+            JOIN portal.roles r ON r.id = u.role_id
             WHERE m.company_id = @CompanyId
               AND m.user_id = @UserId
               AND m.is_active = true
-              AND u.is_active = true;
+              AND u.is_active = true
+              AND r.name = 'company';
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection);
