@@ -80,17 +80,27 @@ Projekt `tests/Portal.E2E.Tests` testuje kompletní uživatelské scénáře v p
    powershell -ExecutionPolicy Bypass -File tests\Portal.E2E.Tests\bin\Debug\net10.0\playwright.ps1 install chromium
    ```
 
-2. **Spuštění proti Docker Compose** (výchozí adresa `https://localhost`):
+2. **Spuštění proti Docker Compose** (výchozí adresa `https://localhost`; `compose.e2e.yaml` navyšuje rate limit pro `/api/auth/*`):
 
    ```bash
-   docker compose up --build -d
+   docker compose -f compose.yaml -f compose.e2e.yaml up --build -d
    dotnet test tests/Portal.E2E.Tests
    ```
 
 3. **Spuštění proti lokálnímu vývojovému stacku** (`Portal.Api` + `Portal.Web`):
 
-   ```bash
-   PORTAL_E2E_BASE_URL=http://localhost:5180 dotnet test tests/Portal.E2E.Tests
+   API je potřeba spustit s vyšším limitem pro auth endpointy (`RateLimiting__AuthPermitLimit=1000`), např.:
+
+   ```powershell
+   $env:RateLimiting__AuthPermitLimit = "1000"
+   dotnet run --project src/Portal.Api
+   ```
+
+   A testy následně spustit proti lokálnímu webu:
+
+   ```powershell
+   $env:PORTAL_E2E_BASE_URL = "http://localhost:5180"
+   dotnet test tests/Portal.E2E.Tests
    ```
 
 | Proměnná prostředí | Výchozí hodnota | Účel |

@@ -1,0 +1,4 @@
+services:
+  api:
+    environment:
+      RateLimiting__AuthPermitLimit: "1000"
