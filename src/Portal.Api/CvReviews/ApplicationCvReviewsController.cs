@@ -3,15 +3,18 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Portal.Api.Ai;
 using Portal.Api.Profiles.Storage;
+using Portal.Contracts.Auth;
 using Portal.Contracts.CvReviews;
 
 namespace Portal.Api.CvReviews;
 
 [ApiController]
-[Authorize(Roles = "company")]
+[Authorize(Policy = UserRoles.Company)]
 [Route("api/companies/{companyId:guid}/applications/{applicationId:guid}/cv-reviews")]
 public sealed class ApplicationCvReviewsController : ControllerBase
 {
@@ -19,20 +22,24 @@ public sealed class ApplicationCvReviewsController : ControllerBase
     private readonly IDocumentStorage _storage;
     private readonly ICvAnalysisClient _aiClient;
     private readonly GeminiOptions _geminiOptions;
+    private readonly ILogger<ApplicationCvReviewsController> _logger;
 
     public ApplicationCvReviewsController(
         ICvReviewRepository reviewRepo,
         IDocumentStorage storage,
         ICvAnalysisClient aiClient,
-        IOptions<GeminiOptions>? geminiOptions = null)
+        IOptions<GeminiOptions>? geminiOptions = null,
+        ILogger<ApplicationCvReviewsController>? logger = null)
     {
         _reviewRepo = reviewRepo;
         _storage = storage;
         _aiClient = aiClient;
         _geminiOptions = geminiOptions?.Value ?? new GeminiOptions();
+        _logger = logger ?? NullLogger<ApplicationCvReviewsController>.Instance;
     }
 
     [HttpPost]
+    [EnableRateLimiting("ai-cv-review")]
     public async Task<ActionResult<ApplicationCvReviewResponse>> CreateReview(
         Guid companyId,
         Guid applicationId,
@@ -75,10 +82,23 @@ public sealed class ApplicationCvReviewsController : ControllerBase
 
         try
         {
+            await _reviewRepo.UpdateApplicationReviewAsync(
+                review.Id,
+                CvReviewStatuses.Processing,
+                null,
+                null,
+                null,
+                null,
+                cancellationToken);
+
             await using var stream = await _storage.OpenReadAsync(context.StorageKey, cancellationToken);
             if (stream is null)
             {
-                throw new InvalidOperationException("File missing in storage.");
+                _logger.LogError(
+                    "CV file missing in storage for application review {ReviewId}, document {DocumentId}.",
+                    review.Id,
+                    context.DocumentId);
+                throw new AiAnalysisException("Soubor životopisu nebyl v úložišti nalezen.");
             }
 
             var aiResult = await _aiClient.AnalyzeApplicationCvAsync(
@@ -98,15 +118,39 @@ public sealed class ApplicationCvReviewsController : ControllerBase
                 aiResult.Metadata,
                 cancellationToken);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var errorMessage = string.IsNullOrWhiteSpace(ex.Message) ? "Application CV analysis failed." : ex.Message;
             await _reviewRepo.UpdateApplicationReviewAsync(
                 review.Id,
                 CvReviewStatuses.Failed,
                 null,
                 null,
-                errorMessage,
+                "Analýza byla zrušena.",
+                null,
+                CancellationToken.None);
+            throw;
+        }
+        catch (AiAnalysisException ex)
+        {
+            _logger.LogWarning(ex, "Application CV review {ReviewId} failed with controlled AI error.", review.Id);
+            await _reviewRepo.UpdateApplicationReviewAsync(
+                review.Id,
+                CvReviewStatuses.Failed,
+                null,
+                null,
+                ex.UserMessage,
+                null,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error during application CV review {ReviewId}.", review.Id);
+            await _reviewRepo.UpdateApplicationReviewAsync(
+                review.Id,
+                CvReviewStatuses.Failed,
+                null,
+                null,
+                "AI analýzu shody se nepodařilo dokončit. Zkuste to prosím později.",
                 null,
                 CancellationToken.None);
         }

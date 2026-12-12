@@ -21,22 +21,7 @@ public sealed class ApplicationCvReviewsControllerTests
     [Fact]
     public async Task CreateReview_WhenAuthorizedAndContextFound_ReturnsSucceededApplicationReview()
     {
-        var snapshot = new JobRequirementsSnapshot(
-            "Senior .NET Developer",
-            "Develop backend services",
-            "C#, ASP.NET Core, PostgreSQL",
-            "Prague",
-            "hybrid",
-            "full_time");
-
-        var context = new ApplicationCvDocumentContext(
-            _candidateId,
-            _documentId,
-            "candidates/1/cv.pdf",
-            "application/pdf",
-            snapshot);
-
-        var repo = new InMemoryApplicationReviewRepo(_memberId, context);
+        var repo = new InMemoryApplicationReviewRepo(_memberId, CreateSampleContext());
         var storage = new StubStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
         var aiClient = new StubApplicationAiClient();
 
@@ -81,6 +66,62 @@ public sealed class ApplicationCvReviewsControllerTests
         Assert.IsType<NotFoundObjectResult>(result.Result);
     }
 
+    [Fact]
+    public async Task CreateReview_WhenAiThrowsControlledException_SavesUserMessage()
+    {
+        var repo = new InMemoryApplicationReviewRepo(_memberId, CreateSampleContext());
+        var storage = new StubStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
+        var aiClient = new StubApplicationAiClient(new AiAnalysisException("AI služba je přetížená."));
+
+        var controller = CreateController(repo, storage, aiClient, _userId);
+
+        var result = await controller.CreateReview(_companyId, _applicationId, null);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var response = Assert.IsType<ApplicationCvReviewResponse>(okResult.Value);
+        Assert.Equal(CvReviewStatuses.Failed, response.Status);
+        Assert.Null(response.Score);
+        Assert.Equal("AI služba je přetížená.", response.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task CreateReview_WhenUnexpectedExceptionThrown_MasksInternalErrorMessage()
+    {
+        var repo = new InMemoryApplicationReviewRepo(_memberId, CreateSampleContext());
+        var storage = new StubStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
+        var aiClient = new StubApplicationAiClient(new InvalidOperationException("Internal stack detail /app/keys"));
+
+        var controller = CreateController(repo, storage, aiClient, _userId);
+
+        var result = await controller.CreateReview(_companyId, _applicationId, null);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var response = Assert.IsType<ApplicationCvReviewResponse>(okResult.Value);
+        Assert.Equal(CvReviewStatuses.Failed, response.Status);
+        Assert.Null(response.Score);
+        Assert.NotNull(response.ErrorMessage);
+        Assert.DoesNotContain("/app/keys", response.ErrorMessage);
+        Assert.Equal("AI analýzu shody se nepodařilo dokončit. Zkuste to prosím později.", response.ErrorMessage);
+    }
+
+    private ApplicationCvDocumentContext CreateSampleContext()
+    {
+        var snapshot = new JobRequirementsSnapshot(
+            "Senior .NET Developer",
+            "Develop backend services",
+            "C#, ASP.NET Core, PostgreSQL",
+            "Prague",
+            "hybrid",
+            "full_time");
+
+        return new ApplicationCvDocumentContext(
+            _candidateId,
+            _documentId,
+            "candidates/1/cv.pdf",
+            "application/pdf",
+            snapshot);
+    }
+
     private static ApplicationCvReviewsController CreateController(
         ICvReviewRepository repo,
         IDocumentStorage storage,
@@ -114,13 +155,18 @@ public sealed class ApplicationCvReviewsControllerTests
             Task.CompletedTask;
     }
 
-    private sealed class StubApplicationAiClient : ICvAnalysisClient
+    private sealed class StubApplicationAiClient(Exception? exceptionToThrow = null) : ICvAnalysisClient
     {
         public Task<AiCandidateCvAnalysisOutput> AnalyzeCandidateCvAsync(Stream documentStream, string mimeType, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
 
         public Task<AiApplicationCvAnalysisOutput> AnalyzeApplicationCvAsync(Stream documentStream, string mimeType, JobRequirementsSnapshot jobRequirements, CancellationToken cancellationToken = default)
         {
+            if (exceptionToThrow is not null)
+            {
+                throw exceptionToThrow;
+            }
+
             var payload = new ApplicationCvReviewResultPayload(
                 "Strong candidate for role",
                 ["C#", "PostgreSQL"],

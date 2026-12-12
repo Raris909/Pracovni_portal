@@ -20,18 +20,7 @@ public sealed class CandidateCvReviewsControllerTests
     public async Task CreateReview_WhenCurrentCvExists_ReturnsSucceededReview()
     {
         var repo = new InMemoryCvReviewRepo();
-        var docRepo = new StubCandidateDocRepo(new CandidateDocumentRecord(
-            _documentId,
-            _candidateId,
-            CandidateDocumentKinds.Cv,
-            "cv.pdf",
-            "candidates/test/cv.pdf",
-            "application/pdf",
-            1024,
-            new string('a', 64),
-            true,
-            DateTimeOffset.UtcNow));
-
+        var docRepo = new StubCandidateDocRepo(CreateSampleDoc());
         var storage = new StubDocumentStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
         var aiClient = new StubAiClient();
 
@@ -63,23 +52,12 @@ public sealed class CandidateCvReviewsControllerTests
     }
 
     [Fact]
-    public async Task CreateReview_WhenAiThrows_SavesFailedReview()
+    public async Task CreateReview_WhenAiThrowsControlledException_SavesUserMessage()
     {
         var repo = new InMemoryCvReviewRepo();
-        var docRepo = new StubCandidateDocRepo(new CandidateDocumentRecord(
-            _documentId,
-            _candidateId,
-            CandidateDocumentKinds.Cv,
-            "cv.pdf",
-            "candidates/test/cv.pdf",
-            "application/pdf",
-            1024,
-            new string('a', 64),
-            true,
-            DateTimeOffset.UtcNow));
-
+        var docRepo = new StubCandidateDocRepo(CreateSampleDoc());
         var storage = new StubDocumentStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
-        var aiClient = new StubAiClient(shouldThrow: true);
+        var aiClient = new StubAiClient(new AiAnalysisException("AI služba je dočasně přetížená."));
 
         var controller = CreateController(repo, docRepo, storage, aiClient, _candidateId);
 
@@ -89,8 +67,41 @@ public sealed class CandidateCvReviewsControllerTests
         var response = Assert.IsType<CandidateCvReviewResponse>(okResult.Value);
         Assert.Equal(CvReviewStatuses.Failed, response.Status);
         Assert.Null(response.Score);
-        Assert.Equal("AI service unavailable", response.ErrorMessage);
+        Assert.Equal("AI služba je dočasně přetížená.", response.ErrorMessage);
     }
+
+    [Fact]
+    public async Task CreateReview_WhenUnexpectedExceptionThrown_MasksInternalErrorMessage()
+    {
+        var repo = new InMemoryCvReviewRepo();
+        var docRepo = new StubCandidateDocRepo(CreateSampleDoc());
+        var storage = new StubDocumentStorage(() => new MemoryStream("%PDF-1.7"u8.ToArray()));
+        var aiClient = new StubAiClient(new InvalidOperationException("Internal secret path /var/secrets/key"));
+
+        var controller = CreateController(repo, docRepo, storage, aiClient, _candidateId);
+
+        var result = await controller.CreateReview(null);
+
+        var okResult = Assert.IsType<OkObjectResult>(result.Result);
+        var response = Assert.IsType<CandidateCvReviewResponse>(okResult.Value);
+        Assert.Equal(CvReviewStatuses.Failed, response.Status);
+        Assert.Null(response.Score);
+        Assert.NotNull(response.ErrorMessage);
+        Assert.DoesNotContain("/var/secrets/key", response.ErrorMessage);
+        Assert.Equal("Analýzu životopisu se nepodařilo dokončit. Zkuste to prosím později.", response.ErrorMessage);
+    }
+
+    private CandidateDocumentRecord CreateSampleDoc() => new(
+        _documentId,
+        _candidateId,
+        CandidateDocumentKinds.Cv,
+        "cv.pdf",
+        "candidates/test/cv.pdf",
+        "application/pdf",
+        1024,
+        new string('a', 64),
+        true,
+        DateTimeOffset.UtcNow);
 
     private static CandidateCvReviewsController CreateController(
         ICvReviewRepository repo,
@@ -144,13 +155,13 @@ public sealed class CandidateCvReviewsControllerTests
             Task.CompletedTask;
     }
 
-    private sealed class StubAiClient(bool shouldThrow = false) : ICvAnalysisClient
+    private sealed class StubAiClient(Exception? exceptionToThrow = null) : ICvAnalysisClient
     {
         public Task<AiCandidateCvAnalysisOutput> AnalyzeCandidateCvAsync(Stream documentStream, string mimeType, CancellationToken cancellationToken = default)
         {
-            if (shouldThrow)
+            if (exceptionToThrow is not null)
             {
-                throw new InvalidOperationException("AI service unavailable");
+                throw exceptionToThrow;
             }
 
             var payload = new CandidateCvReviewResultPayload("Good CV", ["C#"], ["Add links"], ["C#"]);

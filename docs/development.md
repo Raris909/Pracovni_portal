@@ -22,7 +22,8 @@ dotnet watch --project src/Portal.Web
 | --- | --- |
 | Web | http://localhost:5180 |
 | API | http://localhost:5080 |
-| OpenAPI JSON | http://localhost:5080/openapi/v1.json |
+| Swagger UI | http://localhost:5080/swagger |
+| OpenAPI JSON | http://localhost:5080/swagger/v1/swagger.json |
 | PostgreSQL | `localhost:5433`, databáze/uživatel `portal` |
 
 - API v `Development` načítá kořenový `.env`; po změně restartovat API.

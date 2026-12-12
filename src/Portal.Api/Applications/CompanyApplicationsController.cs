@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Portal.Api.Profiles.Storage;
 using Portal.Contracts.Applications;
 using Portal.Contracts.Auth;
 
@@ -13,10 +14,14 @@ namespace Portal.Api.Applications;
 public sealed class CompanyApplicationsController : ControllerBase
 {
     private readonly ICompanyApplicationRepository _repository;
-
-    public CompanyApplicationsController(ICompanyApplicationRepository repository)
+    private readonly IDocumentStorage _storage;
+    
+    public CompanyApplicationsController(
+        ICompanyApplicationRepository repository,
+        IDocumentStorage storage)
     {
         _repository = repository;
+        _storage = storage;
     }
 
     [HttpGet]
@@ -191,31 +196,9 @@ public sealed class CompanyApplicationsController : ControllerBase
             return NotFound(new { message = "Attached document not found for this application." });
         }
 
-        var storageRoot = Path.GetFullPath(
-            Path.Combine(AppContext.BaseDirectory, "App_Data", "private-documents"));
-        if (!storageRoot.EndsWith(Path.DirectorySeparatorChar))
+        var stream = await _storage.OpenReadAsync(docRecord.StorageKey, cancellationToken);
+        if (stream is not null)
         {
-            storageRoot += Path.DirectorySeparatorChar;
-        }
-
-        var relativePath = docRecord.StorageKey
-            .Replace('/', Path.DirectorySeparatorChar)
-            .Replace('\\', Path.DirectorySeparatorChar)
-            .TrimStart(Path.DirectorySeparatorChar);
-
-        var fullPath = Path.GetFullPath(Path.Combine(storageRoot, relativePath));
-        var comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!fullPath.StartsWith(storageRoot, comparison))
-        {
-            return BadRequest(new { message = "Invalid document storage path." });
-        }
-
-        if (System.IO.File.Exists(fullPath))
-        {
-            var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
             return File(stream, docRecord.MimeType, docRecord.OriginalFilename);
         }
 

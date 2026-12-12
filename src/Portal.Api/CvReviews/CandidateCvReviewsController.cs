@@ -3,17 +3,20 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Portal.Api.Ai;
 using Portal.Api.Profiles;
 using Portal.Api.Profiles.Storage;
+using Portal.Contracts.Auth;
 using Portal.Contracts.CvReviews;
 using Portal.Contracts.Profiles;
 
 namespace Portal.Api.CvReviews;
 
 [ApiController]
-[Authorize(Roles = "candidate")]
+[Authorize(Policy = UserRoles.Candidate)]
 [Route("api/profiles/me/cv-reviews")]
 [Route("api/profile/cv/reviews")]
 public sealed class CandidateCvReviewsController : ControllerBase
@@ -23,22 +26,26 @@ public sealed class CandidateCvReviewsController : ControllerBase
     private readonly IDocumentStorage _storage;
     private readonly ICvAnalysisClient _aiClient;
     private readonly GeminiOptions _geminiOptions;
+    private readonly ILogger<CandidateCvReviewsController> _logger;
 
     public CandidateCvReviewsController(
         ICvReviewRepository reviewRepo,
         ICandidateDocumentRepository docRepo,
         IDocumentStorage storage,
         ICvAnalysisClient aiClient,
-        IOptions<GeminiOptions>? geminiOptions = null)
+        IOptions<GeminiOptions>? geminiOptions = null,
+        ILogger<CandidateCvReviewsController>? logger = null)
     {
         _reviewRepo = reviewRepo;
         _docRepo = docRepo;
         _storage = storage;
         _aiClient = aiClient;
         _geminiOptions = geminiOptions?.Value ?? new GeminiOptions();
+        _logger = logger ?? NullLogger<CandidateCvReviewsController>.Instance;
     }
 
     [HttpPost]
+    [EnableRateLimiting("ai-cv-review")]
     public async Task<ActionResult<CandidateCvReviewResponse>> CreateReview(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CreateCandidateCvReviewRequest? request = null,
         CancellationToken cancellationToken = default)
@@ -72,10 +79,20 @@ public sealed class CandidateCvReviewsController : ControllerBase
 
         try
         {
+            await _reviewRepo.UpdateCandidateReviewAsync(
+                review.Id,
+                CvReviewStatuses.Processing,
+                null,
+                null,
+                null,
+                null,
+                cancellationToken);
+
             await using var stream = await _storage.OpenReadAsync(docRecord.StorageKey, cancellationToken);
             if (stream is null)
             {
-                throw new InvalidOperationException("File missing in storage.");
+                _logger.LogError("CV file missing in storage for review {ReviewId}, document {DocumentId}.", review.Id, docRecord.Id);
+                throw new AiAnalysisException("Soubor životopisu nebyl v úložišti nalezen.");
             }
 
             var aiResult = await _aiClient.AnalyzeCandidateCvAsync(stream, docRecord.MimeType, cancellationToken);
@@ -90,15 +107,39 @@ public sealed class CandidateCvReviewsController : ControllerBase
                 aiResult.Metadata,
                 cancellationToken);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var errorMessage = string.IsNullOrWhiteSpace(ex.Message) ? "CV analysis failed." : ex.Message;
             await _reviewRepo.UpdateCandidateReviewAsync(
                 review.Id,
                 CvReviewStatuses.Failed,
                 null,
                 null,
-                errorMessage,
+                "Analýza byla zrušena.",
+                null,
+                CancellationToken.None);
+            throw;
+        }
+        catch (AiAnalysisException ex)
+        {
+            _logger.LogWarning(ex, "Candidate CV review {ReviewId} failed with controlled AI error.", review.Id);
+            await _reviewRepo.UpdateCandidateReviewAsync(
+                review.Id,
+                CvReviewStatuses.Failed,
+                null,
+                null,
+                ex.UserMessage,
+                null,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error during candidate CV review {ReviewId}.", review.Id);
+            await _reviewRepo.UpdateCandidateReviewAsync(
+                review.Id,
+                CvReviewStatuses.Failed,
+                null,
+                null,
+                "Analýzu životopisu se nepodařilo dokončit. Zkuste to prosím později.",
                 null,
                 CancellationToken.None);
         }

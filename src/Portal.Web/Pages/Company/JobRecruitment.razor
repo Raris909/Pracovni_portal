@@ -188,7 +188,14 @@ else
                                                     {
                                                         <span> · </span>
                                                     }
-                                                    <a href="@slot.MeetingUrl" target="_blank" rel="noopener noreferrer">Online schůzka</a>
+                                                    @if (JobDisplayHelpers.TryGetSafeHttpUrl(slot.MeetingUrl, out var safeMeetingUrl))
+                                                    {
+                                                        <a href="@safeMeetingUrl" target="_blank" rel="noopener noreferrer">Online schůzka</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span>@slot.MeetingUrl</span>
+                                                    }
                                                 }
                                                 @if (string.IsNullOrWhiteSpace(slot.Location) && string.IsNullOrWhiteSpace(slot.MeetingUrl))
                                                 {
