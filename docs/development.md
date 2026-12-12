@@ -42,15 +42,63 @@ dotnet watch --project src/Portal.Web
 ```bash
 dotnet restore Portal.sln
 dotnet build Portal.sln -c Release --no-restore
-dotnet test Portal.sln -c Release --no-build
+dotnet test Portal.sln -c Release --no-build --filter "Category!=E2E"
 ```
 
 | Projekt | Pokrytí | Potřebuje Docker |
 | --- | --- | --- |
-| `Portal.Api.Tests` | Podpis JWT, role, expirace | Ne |
-| `Portal.IntegrationTests` | Registrace, login, účet, validace, přístupy, readiness | Ano |
+| `Portal.Api.Tests` | Unit testy controllerů, služeb, validací kontraktů, JWT, CV a AI klienta | Ne |
+| `Portal.IntegrationTests` | API integrační testy nad reálnou DB (účty, profily, firmy, nabídky, nábor, pohovory, chat, AI) | Ano |
+| `Portal.E2E.Tests` | End-to-end testy Blazor WebAssembly UI + API + SignalR v prohlížeči Chromium (Playwright) | Běžící stack |
 
 - Integrační testy používají vlastní dočasný PostgreSQL a spouštějí v něm stejné migrace Flyway jako Compose.
 - Docker daemon musí běžet; databázové testy se při jeho nedostupnosti nepřeskakují.
 - Pouze unit testy: `dotnet test tests/Portal.Api.Tests`.
 - Změny schématu: [databáze](database.md).
+
+### End-to-end testy (Playwright)
+
+Projekt `tests/Portal.E2E.Tests` testuje kompletní uživatelské scénáře v prohlížeči Chromium (katalog, vyhledávání, stránkování, profil a CV uchazeče, správu firem, nabídek, náborových kol a pohovorových slotů, živý SignalR chat, AI hodnocení CV, oprávnění rolí, validace formulářů, přepínání motivu a mobilní zobrazení).
+
+1. **Jednorázové stažení prohlížeče Chromium** (po sestavení projektu):
+
+   ```bash
+   dotnet build tests/Portal.E2E.Tests
+   pwsh tests/Portal.E2E.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
+   ```
+
+   Na Linuxu x64 bez PowerShellu lze po sestavení použít Node.js přibalený k Playwrightu.
+
+   ```bash
+   playwright_dir=tests/Portal.E2E.Tests/bin/Debug/net10.0/.playwright
+   "$playwright_dir/node/linux-x64/node" "$playwright_dir/package/cli.js" install chromium
+   ```
+
+   Na Windows bez PowerShellu 7:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tests\Portal.E2E.Tests\bin\Debug\net10.0\playwright.ps1 install chromium
+   ```
+
+2. **Spuštění proti Docker Compose** (výchozí adresa `https://localhost`):
+
+   ```bash
+   docker compose up --build -d
+   dotnet test tests/Portal.E2E.Tests
+   ```
+
+3. **Spuštění proti lokálnímu vývojovému stacku** (`Portal.Api` + `Portal.Web`):
+
+   ```bash
+   PORTAL_E2E_BASE_URL=http://localhost:5180 dotnet test tests/Portal.E2E.Tests
+   ```
+
+| Proměnná prostředí | Výchozí hodnota | Účel |
+| --- | --- | --- |
+| `PORTAL_E2E_BASE_URL` | `https://localhost` | Adresa testované webové aplikace |
+| `PORTAL_E2E_API_URL` | Odvozeno z `PORTAL_E2E_BASE_URL` | Adresa API pro seedování dat (pro `:5180` se automaticky přepne na `:5080`) |
+| `PORTAL_E2E_HEADLESS` | `true` | Při `false` otevře viditelné okno prohlížeče se zpomalenými kroky |
+| `PORTAL_E2E_REAL_AI` | `false` | Výchozí běh mockuje odpovědi Gemini API přes Playwright; při `true` volá reálné AI API |
+
+- E2E testy jsou označené atributem `Category=E2E`, takže je lze v CI nebo při lokálním běhu přeskočit filtrem `--filter "Category!=E2E"`.
+- Lokální self-signed HTTPS certifikát Caddy není nutné pro E2E testy importovat — prohlížeč i seedovací HTTP klient ho v testech automaticky akceptují.

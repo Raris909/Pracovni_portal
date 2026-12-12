@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31903.59
+# Visual Studio Version 18
+VisualStudioVersion = 18.11.12315.225
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
 EndProject
@@ -16,6 +16,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Portal.Api.Tests", "tests\Portal.Api.Tests\Portal.Api.Tests.csproj", "{355962ED-EC19-4C3C-9FF0-0DEEAB94004E}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Portal.IntegrationTests", "tests\Portal.IntegrationTests\Portal.IntegrationTests.csproj", "{42A03441-8187-4269-86C8-59BE113A80EC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Portal.E2E.Tests", "tests\Portal.E2E.Tests\Portal.E2E.Tests.csproj", "{C2C7656E-7A1D-41C9-9473-755404271ADC}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -87,6 +89,18 @@ Global
 		{42A03441-8187-4269-86C8-59BE113A80EC}.Release|x64.Build.0 = Release|Any CPU
 		{42A03441-8187-4269-86C8-59BE113A80EC}.Release|x86.ActiveCfg = Release|Any CPU
 		{42A03441-8187-4269-86C8-59BE113A80EC}.Release|x86.Build.0 = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|x64.Build.0 = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Debug|x86.Build.0 = Debug|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|x64.ActiveCfg = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|x64.Build.0 = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|x86.ActiveCfg = Release|Any CPU
+		{C2C7656E-7A1D-41C9-9473-755404271ADC}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -97,5 +111,9 @@ Global
 		{9DE3B332-2B4B-4CA8-B570-C9A17A86F357} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{355962ED-EC19-4C3C-9FF0-0DEEAB94004E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{42A03441-8187-4269-86C8-59BE113A80EC} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{C2C7656E-7A1D-41C9-9473-755404271ADC} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {8BDE77B0-3000-49D7-AAB9-F38027B1E2D4}
 	EndGlobalSection
 EndGlobal
