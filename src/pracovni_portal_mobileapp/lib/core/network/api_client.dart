@@ -51,6 +51,8 @@ ApiException _toApiException(DioException e) {
           statusCode: 401);
     case 403:
       return const ApiException('K této akci nemáte oprávnění.', statusCode: 403);
+    case 429:
+      return const ApiException('Příliš mnoho pokusů. Zkuste to prosím za minutu.', statusCode: 429);
     case 404:
       return const ApiException('Požadovaná položka nebyla nalezena.',
           statusCode: 404);

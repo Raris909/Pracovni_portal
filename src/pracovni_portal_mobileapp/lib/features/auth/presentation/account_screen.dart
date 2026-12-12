@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/theme/theme_mode_controller.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/account_repository.dart';
@@ -111,6 +112,21 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
               title: Text(user.fullName),
               subtitle: Text(user.email),
             ),
+          const SectionHeader('Vzhled'),
+          SegmentedButton<ThemeMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(
+                  value: ThemeMode.system, icon: Icon(Icons.brightness_auto), label: Text('Systém')),
+              ButtonSegment(
+                  value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Světlý')),
+              ButtonSegment(
+                  value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('Tmavý')),
+            ],
+            selected: {ref.watch(themeModeProvider)},
+            onSelectionChanged: (selection) =>
+                ref.read(themeModeProvider.notifier).setMode(selection.first),
+          ),
           const SectionHeader('Změna hesla'),
           Form(
             key: _formKey,

@@ -4,16 +4,17 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Portal.Contracts.Applications;
 using Portal.Contracts.Auth;
+using System.ComponentModel.DataAnnotations;
 
 namespace Portal.Api.Applications;
 
 public sealed record SubmitJobApplicationBodyRequest(
-    string? CoverMessage = null,
+    [MaxLength(5000)] string? CoverMessage = null,
     IReadOnlyList<Guid>? DocumentIds = null);
 
 public sealed record SubmitApplicationWithJobIdRequest(
     Guid JobOfferId,
-    string? CoverMessage = null,
+    [MaxLength(5000)] string? CoverMessage = null,
     IReadOnlyList<Guid>? DocumentIds = null);
 
 [ApiController]

@@ -50,14 +50,14 @@ class ChatRoomNotifier extends AutoDisposeFamilyAsyncNotifier<List<ChatMessage>,
           final message = ChatMessage.fromJson(json);
           if (message.conversationId == conversationId) _merge(message);
         } catch (e) {
-          debugPrint('[chat] could not parse pushed message: $e');
+          if (kDebugMode) debugPrint('[chat] could not parse pushed message: $e');
         }
       });
       await hub.joinConversation(conversationId);
-      debugPrint('[chat] SignalR connected, joined $conversationId');
+      if (kDebugMode) debugPrint('[chat] SignalR connected, joined $conversationId');
       await _refresh(); // catch up with anything sent while connecting
     } catch (e) {
-      debugPrint('[chat] SignalR unavailable, using polling only: $e');
+      if (kDebugMode) debugPrint('[chat] SignalR unavailable, using polling only: $e');
       await hub.dispose();
     }
   }

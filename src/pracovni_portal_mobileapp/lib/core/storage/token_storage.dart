@@ -8,7 +8,11 @@ import '../../features/auth/domain/user_model.dart';
 /// Persists the JWT session in the platform keystore (Keychain / EncryptedSharedPreferences).
 class TokenStorage {
   TokenStorage([FlutterSecureStorage? storage])
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              // Keep the token on this device only (not synced to iCloud Keychain or restored on another phone).
+              iOptions: IOSOptions(accessibility: KeychainAccessibility.unlocked_this_device),
+            );
 
   static const _key = 'auth_session';
   final FlutterSecureStorage _storage;

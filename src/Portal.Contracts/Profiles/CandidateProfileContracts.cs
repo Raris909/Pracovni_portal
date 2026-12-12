@@ -11,6 +11,8 @@ public sealed class UpdateCandidateProfileRequest : IValidatableObject
     public string LastName { get; set; } = "";
 
     [MaxLength(30)]
+    [RegularExpression(@"^\s*(?:\+?[0-9(][0-9 ()\-]{4,29})?\s*$",
+        ErrorMessage = "Telefon smí obsahovat jen číslice, mezery, +, - a závorky.")]
     public string? Phone { get; set; }
 
     [MaxLength(200)]

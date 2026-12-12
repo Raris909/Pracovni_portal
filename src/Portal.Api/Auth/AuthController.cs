@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Portal.Api.Chat;
 using Portal.Contracts.Auth;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Portal.Api.Auth;
 
@@ -13,6 +14,7 @@ namespace Portal.Api.Auth;
 public sealed class AuthController(AuthService authService) : ControllerBase
 {
     [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(
         RegisterRequest request,
@@ -31,6 +33,7 @@ public sealed class AuthController(AuthService authService) : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(
         LoginRequest request,

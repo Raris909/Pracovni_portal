@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/status_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/application_repository.dart';
@@ -92,7 +93,7 @@ class _StageTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final (icon, color) = switch (stage.status) {
-      StageStatus.passed => (Icons.check_circle, Colors.green),
+      StageStatus.passed => (Icons.check_circle, context.statusColors.success),
       StageStatus.failed => (Icons.cancel, theme.colorScheme.error),
       StageStatus.skipped => (Icons.skip_next, theme.colorScheme.outline),
       StageStatus.inProgress => (Icons.play_circle, theme.colorScheme.primary),

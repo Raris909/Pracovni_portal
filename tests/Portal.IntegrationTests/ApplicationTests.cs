@@ -174,6 +174,7 @@ public sealed class ApplicationTests(ApiFixture fixture) : IClassFixture<ApiFixt
 
         using var candidate1 = fixture.CreateClient();
         await RegisterAsync(candidate1, UserRoles.Candidate);
+        await UploadPdfAsync(candidate1, "cv.pdf", "%PDF-1.7 test"u8.ToArray(), setAsCurrent: true);
         var appResp = await candidate1.PostAsJsonAsync(
             $"/api/jobs/{job.Id}/applications",
             new SubmitJobApplicationBodyRequest("Hello"));
