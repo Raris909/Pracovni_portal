@@ -67,6 +67,13 @@ Projekt `tests/Portal.E2E.Tests` testuje kompletní uživatelské scénáře v p
    pwsh tests/Portal.E2E.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
    ```
 
+   Na Linuxu x64 bez PowerShellu lze po sestavení použít Node.js přibalený k Playwrightu.
+
+   ```bash
+   playwright_dir=tests/Portal.E2E.Tests/bin/Debug/net10.0/.playwright
+   "$playwright_dir/node/linux-x64/node" "$playwright_dir/package/cli.js" install chromium
+   ```
+
    Na Windows bez PowerShellu 7:
 
    ```powershell
