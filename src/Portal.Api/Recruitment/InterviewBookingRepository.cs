@@ -8,15 +8,17 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
 {
     private const string BookingColumns = """
         b.id, b.slot_id, b.application_id, b.stage_id, b.job_offer_id, b.company_id, b.status,
-        s.starts_at, s.ends_at, s.location, s.meeting_url, b.booked_at, b.cancelled_at, b.updated_at
+        s.starts_at, s.ends_at,
+        CASE WHEN b.status = 'confirmed' THEN s.location END,
+        CASE WHEN b.status = 'confirmed' AND s.ends_at > statement_timestamp() THEN s.meeting_url END,
+        b.booked_at, b.cancelled_at, b.updated_at
         """;
 
-    public async Task<IReadOnlyList<InterviewSlotResponse>?> ListAvailableSlotsAsync(
+    public async Task<IReadOnlyList<AvailableInterviewSlotResponse>?> ListAvailableSlotsAsync(
         Guid applicationId, Guid stageId, Guid userId, CancellationToken cancellationToken)
     {
         await using var command = database.CreateCommand("""
-            SELECT s.id, s.job_offer_id, s.company_id, s.stage_id, s.stage_kind, s.interviewer_member_id,
-                s.starts_at, s.ends_at, s.location, s.meeting_url, s.is_active, s.created_at, s.updated_at
+            SELECT s.id, s.starts_at, s.ends_at, s.meeting_url IS NOT NULL
             FROM portal.applications app
             JOIN portal.application_stages a ON a.application_id = app.id
             JOIN portal.recruitment_stages stage ON stage.id = a.stage_id AND stage.kind = 'interview'
@@ -28,6 +30,10 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
                 JOIN portal.roles hr_role ON hr_role.id = hr.role_id AND hr_role.name = 'company'
             ) ON s.job_offer_id = app.job_offer_id AND s.stage_id = a.stage_id
                 AND s.is_active AND s.starts_at > statement_timestamp()
+                AND NOT EXISTS (
+                    SELECT 1 FROM portal.interview_meeting_links link
+                    WHERE link.company_id = s.company_id AND link.link_hash = portal.meeting_link_hash(s.meeting_url)
+                        AND link.candidate_id IS DISTINCT FROM app.candidate_id)
                 AND app.status IN ('submitted', 'in_progress') AND a.status IN ('pending', 'in_progress')
                 AND NOT EXISTS (SELECT 1 FROM portal.interview_bookings b
                     WHERE b.application_id = app.id AND b.stage_id = a.stage_id AND b.status <> 'cancelled')
@@ -47,15 +53,13 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
-        var slots = new List<InterviewSlotResponse>();
+        var slots = new List<AvailableInterviewSlotResponse>();
         if (!reader.IsDBNull(0))
         {
             do
             {
-                slots.Add(new(reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4),
-                    reader.GetGuid(5), reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7),
-                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9),
-                    reader.GetBoolean(10), false, reader.GetFieldValue<DateTimeOffset>(11), reader.GetFieldValue<DateTimeOffset>(12)));
+                slots.Add(new(reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(1),
+                    reader.GetFieldValue<DateTimeOffset>(2), reader.GetBoolean(3)));
             } while (await reader.ReadAsync(cancellationToken));
         }
         return slots;
@@ -106,7 +110,8 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
             return (null, InterviewBookingStatus.SlotNotFound);
 
         await using var slotCommand = new NpgsqlCommand("""
-            SELECT s.starts_at, s.ends_at, s.is_active AND s.starts_at > clock_timestamp()
+            SELECT s.starts_at, s.ends_at, s.is_active AND s.starts_at > clock_timestamp(),
+                portal.meeting_link_hash(s.meeting_url)
             FROM portal.interview_slots s
             JOIN portal.company_members m ON m.id = s.interviewer_member_id
             JOIN portal.users hr ON hr.id = m.user_id JOIN portal.roles r ON r.id = hr.role_id
@@ -115,12 +120,14 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
             """, connection, transaction);
         slotCommand.Parameters.AddWithValue(request.SlotId);
         DateTimeOffset startsAt, endsAt;
+        byte[]? linkHash;
         await using (var reader = await slotCommand.ExecuteReaderAsync(cancellationToken))
         {
             if (!await reader.ReadAsync(cancellationToken) || !reader.GetBoolean(2))
                 return (null, InterviewBookingStatus.Unavailable);
             startsAt = reader.GetFieldValue<DateTimeOffset>(0);
             endsAt = reader.GetFieldValue<DateTimeOffset>(1);
+            linkHash = reader.IsDBNull(3) ? null : reader.GetFieldValue<byte[]>(3);
         }
 
         await using var conflictCommand = new NpgsqlCommand("""
@@ -140,6 +147,22 @@ public sealed class InterviewBookingRepository(NpgsqlDataSource database) : IInt
         conflictCommand.Parameters.AddWithValue(endsAt);
         if ((bool)(await conflictCommand.ExecuteScalarAsync(cancellationToken))!)
             return (null, InterviewBookingStatus.Unavailable);
+
+        if (linkHash is not null)
+        {
+            // Different slots can share a URL. Claim it atomically, retaining the claim on cancellation.
+            await using var claim = new NpgsqlCommand("""
+                INSERT INTO portal.interview_meeting_links AS link (company_id, link_hash, candidate_id)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (company_id, link_hash) DO UPDATE SET candidate_id = EXCLUDED.candidate_id
+                WHERE link.candidate_id = EXCLUDED.candidate_id
+                """, connection, transaction);
+            claim.Parameters.AddWithValue(context.Value.CompanyId);
+            claim.Parameters.AddWithValue(linkHash);
+            claim.Parameters.AddWithValue(userId);
+            if (await claim.ExecuteNonQueryAsync(cancellationToken) == 0)
+                return (null, InterviewBookingStatus.Unavailable);
+        }
 
         await using var command = new NpgsqlCommand("""
             INSERT INTO portal.interview_bookings (slot_id, application_id, stage_id, job_offer_id, company_id, booked_at, updated_at)

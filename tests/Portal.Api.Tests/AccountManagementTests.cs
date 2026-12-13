@@ -290,13 +290,17 @@ public sealed class AccountManagementTests
             return Task.FromResult(true);
         }
 
-        public Task<bool> DeactivateUserAsync(Guid userId, CancellationToken cancellationToken)
+        public Task<DeactivateAccountStatus> DeactivateUserAsync(
+            Guid userId, string expectedPasswordHash, IReadOnlyDictionary<Guid, Guid> ownershipTransfers,
+            CancellationToken cancellationToken)
         {
             if (!_users.TryGetValue(userId, out var entry) || !entry.IsActive)
-                return Task.FromResult(false);
+                return Task.FromResult(DeactivateAccountStatus.UserNotFound);
+            if (entry.PasswordHash != expectedPasswordHash)
+                return Task.FromResult(DeactivateAccountStatus.InvalidCurrentPassword);
 
             _users[userId] = (entry.User, entry.PasswordHash, false);
-            return Task.FromResult(true);
+            return Task.FromResult(DeactivateAccountStatus.Success);
         }
     }
 

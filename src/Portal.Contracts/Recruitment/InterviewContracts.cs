@@ -58,7 +58,14 @@ public sealed record InterviewSlotResponse(
     bool IsActive,
     bool IsBooked,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool IsMeetingLinkRestricted = false);
+
+public sealed record AvailableInterviewSlotResponse(
+    Guid Id,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    bool IsOnline);
 
 /// <summary>
 /// Request by a candidate to book an available interview slot (<c>portal.interview_bookings</c>).

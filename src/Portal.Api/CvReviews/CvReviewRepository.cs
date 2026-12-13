@@ -135,6 +135,7 @@ public sealed class CvReviewRepository : ICvReviewRepository
 
     public async Task<IReadOnlyList<CandidateCvReviewSummaryResponse>> GetCandidateReviewsAsync(
         Guid candidateId,
+        PageQuery page,
         CancellationToken cancellationToken = default)
     {
         var list = new List<CandidateCvReviewSummaryResponse>();
@@ -143,11 +144,14 @@ public sealed class CvReviewRepository : ICvReviewRepository
             SELECT id, document_id, status, score, created_at, completed_at
             FROM portal.candidate_cv_reviews
             WHERE candidate_id = @CandidateId
-            ORDER BY created_at DESC;
+            ORDER BY created_at DESC, id DESC
+            LIMIT @Limit OFFSET @Offset;
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("CandidateId", candidateId);
+        page.AddParameters(cmd);
+
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 
         while (await reader.ReadAsync(cancellationToken))
@@ -393,6 +397,7 @@ public sealed class CvReviewRepository : ICvReviewRepository
     public async Task<IReadOnlyList<ApplicationCvReviewSummaryResponse>> GetApplicationReviewsAsync(
         Guid companyId,
         Guid applicationId,
+        PageQuery page,
         CancellationToken cancellationToken = default)
     {
         var list = new List<ApplicationCvReviewSummaryResponse>();
@@ -401,12 +406,15 @@ public sealed class CvReviewRepository : ICvReviewRepository
             SELECT id, document_id, requested_by_member_id, status, score, created_at, completed_at
             FROM portal.application_cv_reviews
             WHERE company_id = @CompanyId AND application_id = @ApplicationId
-            ORDER BY created_at DESC;
+            ORDER BY created_at DESC, id DESC
+            LIMIT @Limit OFFSET @Offset;
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("CompanyId", companyId);
         cmd.Parameters.AddWithValue("ApplicationId", applicationId);
+        page.AddParameters(cmd);
+
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
 
         while (await reader.ReadAsync(cancellationToken))

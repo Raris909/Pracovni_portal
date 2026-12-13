@@ -30,6 +30,7 @@ public sealed class CompanyApplicationsController : ControllerBase
         [FromQuery] Guid? jobOfferId = null,
         [FromQuery] string? status = null,
         [FromQuery] Guid? assignedMemberId = null,
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default)
     {
         var authError = await AuthorizeCompanyMemberAsync(companyId, cancellationToken);
@@ -53,6 +54,7 @@ public sealed class CompanyApplicationsController : ControllerBase
 
         var applications = await _repository.GetCompanyApplicationsAsync(
             companyId,
+            page ?? new(),
             jobOfferId,
             normalizedStatus,
             assignedMemberId,
@@ -67,8 +69,9 @@ public sealed class CompanyApplicationsController : ControllerBase
         Guid jobOfferId,
         [FromQuery] string? status = null,
         [FromQuery] Guid? assignedMemberId = null,
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default) =>
-        GetApplications(companyId, jobOfferId, status, assignedMemberId, cancellationToken);
+        GetApplications(companyId, jobOfferId, status, assignedMemberId, page, cancellationToken);
 
     [HttpGet("{applicationId:guid}")]
     public async Task<ActionResult<CompanyApplicationDetailResponse>> GetApplicationById(

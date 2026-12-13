@@ -3,6 +3,7 @@
 @using System.Net
 @using System.Text.Json
 @using Portal.Contracts.Auth
+@using Portal.Contracts.Companies
 @inject Portal.Web.Services.AuthSession Session
 @inject HttpClient Http
 @inject NavigationManager Navigation
@@ -133,7 +134,7 @@ else if (user is not null)
             Deaktivací účtu se odhlásíte a nebudete se moci znovu přihlásit.
             @if (user.Role == UserRoles.Company)
             {
-                <span> Zároveň budou deaktivována vaše aktivní členství ve firmách.</span>
+                <span> Zaniknou také vaše aktivní členství ve firmách. Pokud jste jediným vlastníkem, vyberete před deaktivací nástupce z HR týmu.</span>
             }
         </p>
 
@@ -152,12 +153,46 @@ else if (user is not null)
             </div>
 
             <label class="checkbox-item">
-                <input type="checkbox" @bind="confirmDeactivation" />
+                <input type="checkbox" @bind="confirmDeactivation" @bind:after="LoadSuccessorsAsync" disabled="@(deactivating || loadingSuccessors)" />
                 <span>Rozumím, že deaktivací účtu ztratím přístup k tomuto účtu.</span>
             </label>
 
+            @if (loadingSuccessors)
+            {
+                <p role="status">Ověřuji vlastnictví firem…</p>
+            }
+            else if (confirmDeactivation && successors.Count > 0)
+            {
+                <fieldset>
+                    <legend>Předání vlastnictví</legend>
+                    <p>Vybraní členové získají roli vlastníka při deaktivaci vašeho účtu.</p>
+                    @foreach (var (company, members) in successors)
+                    {
+                        @if (members.Length == 0)
+                        {
+                            <p role="alert">
+                                Ve firmě <strong>@company.Name</strong> nemáte komu předat vlastnictví.
+                                <a href="@($"company/{company.Id}/team")">Přidejte člena do HR týmu</a> a vraťte se k deaktivaci.
+                            </p>
+                        }
+                        else
+                        {
+                            <label for="successor-@company.Id">Nový vlastník firmy @company.Name</label>
+                            <select id="successor-@company.Id" disabled="@deactivating"
+                                    @bind="deactivateModel.OwnershipTransfers[company.Id]">
+                                <option value="@Guid.Empty">Vyberte člena týmu</option>
+                                @foreach (var member in members)
+                                {
+                                    <option value="@member.Id">@member.FirstName @member.LastName (@member.Email)</option>
+                                }
+                            </select>
+                        }
+                    }
+                </fieldset>
+            }
+
             <div class="actions">
-                <button type="submit" class="btn-danger" disabled="@(!confirmDeactivation || deactivating)">
+                <button type="submit" class="btn-danger" disabled="@(!CanDeactivate)">
                     @(deactivating ? "Deaktivuji účet…" : "Deaktivovat účet")
                 </button>
             </div>
@@ -186,6 +221,10 @@ else if (user is not null)
 
     private bool confirmDeactivation;
     private bool deactivating;
+    private bool loadingSuccessors;
+    private readonly List<(CompanyResponse Company, CompanyMemberResponse[] Members)> successors = [];
+    private bool CanDeactivate => confirmDeactivation && !deactivating && !loadingSuccessors
+        && !deactivateModel.OwnershipTransfers.ContainsValue(Guid.Empty);
     private string? deactivateError;
 
     protected override async Task OnInitializedAsync()
@@ -306,9 +345,43 @@ else if (user is not null)
         }
     }
 
+    private async Task LoadSuccessorsAsync()
+    {
+        successors.Clear();
+        deactivateModel.OwnershipTransfers.Clear();
+        deactivateError = null;
+        if (!confirmDeactivation || user?.Role != UserRoles.Company)
+            return;
+
+        loadingSuccessors = true;
+        try
+        {
+            var companies = await Http.GetFromJsonAsync<CompanyMembershipResponse[]>("api/companies") ?? [];
+            foreach (var item in companies.Where(c => c.Membership.Role == CompanyMemberRoles.Owner))
+            {
+                var team = await Http.GetFromJsonAsync<CompanyMemberResponse[]>($"api/companies/{item.Company.Id}/members") ?? [];
+                var others = team.Where(m => m.IsActive && m.UserId != user.Id).ToArray();
+                if (others.Any(m => m.Role == CompanyMemberRoles.Owner))
+                    continue;
+
+                successors.Add((item.Company, others));
+                deactivateModel.OwnershipTransfers.Add(item.Company.Id, Guid.Empty);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            confirmDeactivation = false;
+            deactivateError = "Nepodařilo se ověřit vlastnictví firem. Zkuste to znovu.";
+        }
+        finally
+        {
+            loadingSuccessors = false;
+        }
+    }
+
     private async Task DeactivateAccountAsync()
     {
-        if (!confirmDeactivation)
+        if (!CanDeactivate)
             return;
 
         deactivating = true;
@@ -327,6 +400,8 @@ else if (user is not null)
             }
             else
             {
+                if (response.StatusCode == HttpStatusCode.Conflict)
+                    await LoadSuccessorsAsync();
                 deactivateError = await ReadProblemMessageAsync(response, "Deaktivace účtu se nezdařila.");
             }
         }

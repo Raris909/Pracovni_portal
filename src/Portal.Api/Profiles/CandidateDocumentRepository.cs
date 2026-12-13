@@ -104,6 +104,8 @@ public sealed class CandidateDocumentRepository : ICandidateDocumentRepository
 
     public async Task<IReadOnlyList<CandidateDocumentResponse>> GetCandidateDocumentsAsync(
         Guid candidateId,
+        PageQuery page,
+        bool currentFirst,
         CancellationToken cancellationToken = default)
     {
         const string sql = """
@@ -120,13 +122,16 @@ public sealed class CandidateDocumentRepository : ICandidateDocumentRepository
             FROM portal.candidate_documents d
             JOIN portal.candidate_profiles p ON p.user_id = d.candidate_id
             WHERE d.candidate_id = @CandidateId
-            ORDER BY d.created_at DESC;
+            ORDER BY (@CurrentFirst AND p.current_cv_id = d.id) DESC NULLS LAST, d.created_at DESC, d.id DESC
+            LIMIT @Limit OFFSET @Offset;
             """;
 
         var list = new List<CandidateDocumentResponse>();
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("CandidateId", candidateId);
+        page.AddParameters(cmd);
+        cmd.Parameters.AddWithValue("CurrentFirst", currentFirst);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

@@ -10,7 +10,9 @@ public sealed class InterviewSlotRepository(NpgsqlDataSource database) : IInterv
         s.id, s.job_offer_id, s.company_id, s.stage_id, s.stage_kind, s.interviewer_member_id,
         s.starts_at, s.ends_at, s.location, s.meeting_url, s.is_active,
         EXISTS (SELECT 1 FROM portal.interview_bookings b WHERE b.slot_id = s.id AND b.status <> 'cancelled'),
-        s.created_at, s.updated_at
+        s.created_at, s.updated_at,
+        EXISTS (SELECT 1 FROM portal.interview_meeting_links link
+            WHERE link.company_id = s.company_id AND link.link_hash = portal.meeting_link_hash(s.meeting_url))
         """;
 
     public async Task<IReadOnlyList<InterviewSlotResponse>?> ListAsync(
@@ -257,5 +259,6 @@ public sealed class InterviewSlotRepository(NpgsqlDataSource database) : IInterv
         reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2), reader.GetGuid(3), reader.GetString(4), reader.GetGuid(5),
         reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7),
         reader.IsDBNull(8) ? null : reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9),
-        reader.GetBoolean(10), reader.GetBoolean(11), reader.GetFieldValue<DateTimeOffset>(12), reader.GetFieldValue<DateTimeOffset>(13));
+        reader.GetBoolean(10), reader.GetBoolean(11), reader.GetFieldValue<DateTimeOffset>(12), reader.GetFieldValue<DateTimeOffset>(13),
+        reader.GetBoolean(14));
 }

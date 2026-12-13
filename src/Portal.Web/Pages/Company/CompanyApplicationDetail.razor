@@ -139,7 +139,7 @@ else
                                 @if (aiReviews.Count > 0)
                                 {
                                     <div style="margin-bottom: 1rem;">
-                                        <label for="ai-match-history">Provedené AI analýzy (@aiReviews.Count)</label>
+                                        <label for="ai-match-history">Provedené AI analýzy</label>
                                         <select id="ai-match-history" value="@selectedAiReviewId" @onchange="OnSelectedAiReviewChanged">
                                             @foreach (var item in aiReviews)
                                             {
@@ -152,6 +152,8 @@ else
                                         </select>
                                     </div>
                                 }
+
+                                <ListPager Page="aiReviewsPage" OnChange="LoadAiReviewsAsync" Label="Stránkování AI analýz" Disabled="@(loadingAiReviews || loadingAiDetail || analyzingAi)" />
 
                                 @if (loadingAiDetail)
                                 {
@@ -553,6 +555,7 @@ else
                                     }
 
 @code {
+    private readonly ListPage aiReviewsPage = new();
     [Parameter] public Guid CompanyId { get; set; }
     [Parameter] public Guid ApplicationId { get; set; }
 
@@ -572,6 +575,7 @@ else
     private string selectedAiReviewId = "";
     private bool analyzingAi;
     private bool loadingAiDetail;
+    private bool loadingAiReviews;
 
     private string selectedApplicationStatus = ApplicationStatuses.Submitted;
     private string selectedAssigneeId = "";
@@ -651,24 +655,35 @@ else
         }
     }
 
-    private async Task LoadAiReviewsAsync()
+    private async Task LoadAiReviewsAsync(int offset = 0)
     {
-        using var response = await Http.GetAsync(
-            $"api/companies/{CompanyId}/applications/{ApplicationId}/cv-reviews");
-        if (HandleUnauthorized(response.StatusCode))
-            return;
-
-        if (response.IsSuccessStatusCode)
+        loadingAiReviews = true;
+        try
         {
-            aiReviews = (await response.Content.ReadFromJsonAsync<List<ApplicationCvReviewSummaryResponse>>() ?? [])
-                .OrderByDescending(r => r.CreatedAt)
-                .ToList();
+            using var response = await Http.GetAsync(ListPage.Url($"api/companies/{CompanyId}/applications/{ApplicationId}/cv-reviews", offset));
+            if (HandleUnauthorized(response.StatusCode))
+                return;
 
+            aiReviews = await aiReviewsPage.ReadAsync<ApplicationCvReviewSummaryResponse>(response, offset);
+
+            if (activeAiReview is not null && !aiReviews.Any(item => item.Id == activeAiReview.Id))
+            {
+                activeAiReview = null;
+                selectedAiReviewId = "";
+            }
             if (aiReviews.Count > 0 && activeAiReview is null)
             {
                 selectedAiReviewId = aiReviews[0].Id.ToString();
                 await LoadAiReviewDetailAsync(aiReviews[0].Id);
             }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Nepodařilo se načíst historii AI analýz.";
+        }
+        finally
+        {
+            loadingAiReviews = false;
         }
     }
 

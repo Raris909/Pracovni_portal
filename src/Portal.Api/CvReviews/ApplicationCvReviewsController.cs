@@ -163,6 +163,7 @@ public sealed class ApplicationCvReviewsController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<ApplicationCvReviewSummaryResponse>>> GetAll(
         Guid companyId,
         Guid applicationId,
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var userId))
@@ -176,7 +177,7 @@ public sealed class ApplicationCvReviewsController : ControllerBase
             return Forbid();
         }
 
-        var reviews = await _reviewRepo.GetApplicationReviewsAsync(companyId, applicationId, cancellationToken);
+        var reviews = await _reviewRepo.GetApplicationReviewsAsync(companyId, applicationId, page ?? new(), cancellationToken);
         return Ok(reviews);
     }
 

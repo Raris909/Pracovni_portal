@@ -108,7 +108,10 @@ else
     }
 }
 
+<ListPager Page="applicationsPage" OnChange="LoadApplicationsAsync" Label="Stránkování přihlášek" Disabled="loading" />
+
 @code {
+    private readonly ListPage applicationsPage = new();
     private List<CandidateApplicationSummaryResponse>? applications;
     private string selectedStatus = "";
     private bool loading = true;
@@ -131,7 +134,7 @@ else
         await LoadApplicationsAsync();
     }
 
-    private async Task LoadApplicationsAsync()
+    private async Task LoadApplicationsAsync(int offset = 0)
     {
         loading = true;
         error = null;
@@ -142,7 +145,7 @@ else
                 ? "api/applications"
                 : $"api/applications?status={Uri.EscapeDataString(selectedStatus)}";
 
-            using var response = await Http.GetAsync(url);
+            using var response = await Http.GetAsync(ListPage.Url(url, offset));
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 Session.Logout();
@@ -151,7 +154,7 @@ else
             }
 
             response.EnsureSuccessStatusCode();
-            applications = await response.Content.ReadFromJsonAsync<List<CandidateApplicationSummaryResponse>>();
+            applications = await applicationsPage.ReadAsync<CandidateApplicationSummaryResponse>(response, offset);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {

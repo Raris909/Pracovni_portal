@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/list_page.dart';
 import '../domain/application_model.dart';
 
 class ApplicationRepository {
@@ -10,8 +11,13 @@ class ApplicationRepository {
   final Dio _dio;
 
   /// `GET /api/applications` (newest first).
-  Future<List<ApplicationSummary>> getMyApplications() => apiCall(() async {
-        final r = await _dio.get<List<dynamic>>('/api/applications');
+  Future<List<ApplicationSummary>> getMyApplications({int offset = 0, ApplicationStatus? status, String? jobOfferId}) => apiCall(() async {
+        final r = await _dio.get<List<dynamic>>('/api/applications', queryParameters: {
+          ...ListPage.query(offset),
+          if (status != null) 'status': status.apiValue,
+          if (jobOfferId != null) 'jobOfferId': jobOfferId,
+          if (jobOfferId != null) 'limit': 1,
+        });
         return r.data!
             .map((e) => ApplicationSummary.fromJson(e as Map<String, dynamic>))
             .toList();
@@ -76,8 +82,15 @@ class ApplicationRepository {
 final applicationRepositoryProvider =
     Provider<ApplicationRepository>((ref) => ApplicationRepository(ref.watch(dioProvider)));
 
-final myApplicationsProvider = FutureProvider.autoDispose<List<ApplicationSummary>>(
-    (ref) => ref.watch(applicationRepositoryProvider).getMyApplications());
+final myApplicationsProvider = FutureProvider.autoDispose
+    .family<ListPage<ApplicationSummary>, (int, ApplicationStatus?)>((ref, key) async =>
+        ListPage(await ref.watch(applicationRepositoryProvider)
+            .getMyApplications(offset: key.$1, status: key.$2)));
+
+final jobApplicationProvider = FutureProvider.autoDispose
+    .family<ApplicationSummary?, String>((ref, id) async =>
+        (await ref.watch(applicationRepositoryProvider)
+            .getMyApplications(jobOfferId: id)).firstOrNull);
 
 final applicationDetailProvider = FutureProvider.autoDispose.family<ApplicationDetail, String>(
     (ref, id) => ref.watch(applicationRepositoryProvider).getApplication(id));

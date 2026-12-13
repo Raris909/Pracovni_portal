@@ -132,11 +132,15 @@ else if (job is not null)
                 <fieldset>
                     <legend>Přiložené dokumenty z vašeho profilu</legend>
                     <p class="muted-text">Pokud žádný dokument nevyberete, automaticky se přiloží vaše aktuální CV (je-li nastaveno).</p>
-                    @if (loadingDocuments)
+                    @if (loadingDocuments && documents is null)
                     {
                         <p>Načítání nahraných dokumentů…</p>
                     }
-                    else if (documents is null || documents.Count == 0)
+                    else if (documents is null)
+                    {
+                        <button type="button" @onclick="() => LoadCandidateDocumentsAsync()">Zkusit znovu</button>
+                    }
+                    else if (documents.Count == 0)
                     {
                         <p class="muted-text">Zatím nemáte nahrané žádné CV ani jiné dokumenty. Přihlášku můžete odeslat i bez nich.</p>
                     }
@@ -162,10 +166,17 @@ else if (job is not null)
                             }
                         </div>
                     }
+                    @if (documents is not null && documentsPage.HasNext)
+                    {
+                        <button class="btn-secondary" type="button" disabled="@(loadingDocuments || submitting)"
+                                @onclick="() => LoadCandidateDocumentsAsync(documentsPage.Offset + ListPage.Size)">
+                            @(loadingDocuments ? "Načítám…" : "Načíst další dokumenty")
+                        </button>
+                    }
                 </fieldset>
 
                 <div class="actions">
-                    <button type="submit" disabled="@submitting">
+                    <button type="submit" disabled="@(submitting || loadingDocuments || documents is null)">
                         @(submitting ? "Odesílám přihlášku…" : "Odeslat přihlášku")
                     </button>
                 </div>
@@ -178,6 +189,7 @@ else if (job is not null)
     [Parameter] public Guid JobId { get; set; }
 
     private JobOfferDetailResponse? job;
+    private readonly ListPage documentsPage = new();
     private List<CandidateDocumentResponse>? documents;
     private readonly HashSet<Guid> selectedDocumentIds = [];
     private string? coverMessage;
@@ -230,24 +242,27 @@ else if (job is not null)
         }
     }
 
-    private async Task LoadCandidateDocumentsAsync()
+    private async Task LoadCandidateDocumentsAsync(int offset = 0)
     {
         loadingDocuments = true;
+        applyError = null;
         try
         {
-            using var response = await Http.GetAsync("api/profile/cv/history");
-            if (response.IsSuccessStatusCode)
+            using var response = await Http.GetAsync(ListPage.Url("api/profile/cv/history?currentFirst=true", offset));
+            var rows = await documentsPage.ReadAsync<CandidateDocumentResponse>(response, offset);
+            if (offset == 0)
             {
-                documents = await response.Content.ReadFromJsonAsync<List<CandidateDocumentResponse>>() ?? [];
-                foreach (var doc in documents.Where(d => d.IsCurrentCv))
-                {
-                    selectedDocumentIds.Add(doc.Id);
-                }
+                documents = rows;
+                selectedDocumentIds.UnionWith(rows.Where(d => d.IsCurrentCv).Select(d => d.Id));
+            }
+            else
+            {
+                documents = documents!.Concat(rows).DistinctBy(d => d.Id).ToList();
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
-            documents = [];
+            applyError = "Dokumenty se nepodařilo načíst. Zkuste to prosím znovu.";
         }
         finally
         {

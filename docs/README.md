@@ -13,16 +13,7 @@
 | [Databáze](database.md) | Tabulky, vazby, inicializace |
 | [Nasazení](deployment.md) | Konfigurace, HTTPS, záloha |
 
-## Rychlé spuštění
+## Spuštění
 
-Požadavky: Docker s Compose v2, Bash, OpenSSL.
-
-```bash
-# Pouze pokud .env ještě neexistuje.
-bash scripts/setup-env.sh
-docker compose up --build -d
-```
-
-Otevřít **https://localhost**. Důvěru místnímu certifikátu nastavit podle [nasazení](deployment.md).
-
-Při prvním spuštění Flyway nad dříve vytvořenou databází použít [postup převodu](database.md#převod-existující-databáze-na-flyway).
+Vyberte [lokální vývoj](../README.md#lokální-vývoj) nebo [produkční nasazení](deployment.md#veřejná-doména).
+Společné kroky najdete v [přípravě](../README.md#příprava).

@@ -26,7 +26,7 @@
     <div class="field-row">
         <div>
             <label for="filter-status">Stav přihlášky</label>
-            <select id="filter-status" value="@selectedStatus" @onchange="OnStatusFilterChanged">
+            <select id="filter-status" disabled="@loading" value="@selectedStatus" @onchange="OnStatusFilterChanged">
                 <option value="">Všechny stavy</option>
                 @foreach (var status in ApplicationStatuses.All)
                 {
@@ -37,7 +37,7 @@
 
         <div>
             <label for="filter-member">Odpovědný HR pracovník</label>
-            <select id="filter-member" value="@selectedMemberId" @onchange="OnMemberFilterChanged">
+            <select id="filter-member" disabled="@loading" value="@selectedMemberId" @onchange="OnMemberFilterChanged">
                 <option value="">Kdokoliv</option>
                 @foreach (var m in members)
                 {
@@ -107,7 +107,10 @@ else
     </div>
 }
 
+<ListPager Page="applicationsPage" OnChange="LoadApplicationsAsync" Label="Stránkování přihlášek uchazečů" Disabled="loading" />
+
 @code {
+    private readonly ListPage applicationsPage = new();
     [Parameter] public Guid CompanyId { get; set; }
     [Parameter] public Guid? JobId { get; set; }
 
@@ -118,7 +121,7 @@ else
     private bool loading = true;
     private string? error;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
         if (Session.User is null || Session.User.Role != UserRoles.Company)
         {
@@ -126,14 +129,9 @@ else
             return;
         }
 
+        selectedMemberId = "";
+        selectedStatus = "";
         await LoadMembersAsync();
-    }
-
-    protected override async Task OnParametersSetAsync()
-    {
-        if (Session.User is null || Session.User.Role != UserRoles.Company)
-            return;
-
         await LoadApplicationsAsync();
     }
 
@@ -156,7 +154,7 @@ else
         }
     }
 
-    private async Task LoadApplicationsAsync()
+    private async Task LoadApplicationsAsync(int offset = 0)
     {
         loading = true;
         error = null;
@@ -176,15 +174,13 @@ else
 
             var url = queryParts.Count > 0 ? $"{baseUrl}?{string.Join("&", queryParts)}" : baseUrl;
 
-            using var response = await Http.GetAsync(url);
+            using var response = await Http.GetAsync(ListPage.Url(url, offset));
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
             if (response.IsSuccessStatusCode)
             {
-                applications = (await response.Content.ReadFromJsonAsync<List<CompanyApplicationSummaryResponse>>() ?? [])
-                    .OrderByDescending(a => a.SubmittedAt)
-                    .ToList();
+                applications = await applicationsPage.ReadAsync<CompanyApplicationSummaryResponse>(response, offset);
             }
             else
             {

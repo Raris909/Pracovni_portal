@@ -1,6 +1,6 @@
 # Nasazení
 
-Spuštění: [rychlý start](README.md). Konfigurace: [.env.example](../.env.example), [compose.yaml](../compose.yaml).
+Nejprve dokončete [přípravu konfigurace](../README.md#příprava). Produkční příkazy výslovně vybírají [compose.yaml](../compose.yaml) i se starším souborem `.env`.
 
 ## Služby
 
@@ -37,7 +37,7 @@ Po prvním spuštění exportovat veřejný kořenový certifikát Caddy:
 
 ```bash
 mkdir -p artifacts
-docker compose cp web:/data/caddy/pki/authorities/local/root.crt artifacts/portal-local-ca.crt
+docker compose -f compose.yaml -f compose.dev.yaml cp web:/data/caddy/pki/authorities/local/root.crt artifacts/portal-local-ca.crt
 ```
 
 - Importovat `artifacts/portal-local-ca.crt` do důvěryhodných autorit OS/prohlížeče.
@@ -54,23 +54,33 @@ curl --cacert artifacts/portal-local-ca.crt https://localhost/health/ready
 
 1. Nastavit `SITE_ADDRESS=jobs.example.com`; DNS nasměrovat na server.
 2. Zpřístupnit porty 80/443; Caddy zajistí certifikát a obnovování.
-3. Spustit `docker compose up --build -d`; zachovat Caddy volumes.
+3. Ověřit konfiguraci, spustit služby a po startu zkontrolovat prostředí API i dostupnost webu. Nahraďte ukázkovou doménu vlastní.
+
+```bash
+docker compose -f compose.yaml config -q
+docker compose -f compose.yaml up --build -d
+docker compose -f compose.yaml ps
+docker compose -f compose.yaml exec -T api printenv ASPNETCORE_ENVIRONMENT
+curl -fsS https://jobs.example.com/health/ready
+```
+
+API má vypsat `Production`, kontrola dostupnosti `Healthy`. Hostitelské porty smí publikovat pouze web. Swagger je vypnutý. Na `/swagger/index.html` a `/swagger/v1/swagger.json` vrací API anonymně HTTP 401 a s platným JWT HTTP 404. Zachovejte svazky Caddy.
 
 Používat pouze základní Compose. Vývojový override zveřejňuje lokální DB/API porty a zapíná `Development`.
 
 ## Provoz a záloha
 
 ```bash
-docker compose ps
-docker compose logs --tail=100 api web db
+docker compose -f compose.yaml ps
+docker compose -f compose.yaml logs --tail=100 api web db
 ```
 
 Záloha před změnou schématu; kopii uchovávat mimo server:
 
 ```bash
 mkdir -p artifacts
-docker compose exec -T db pg_dump -U portal -d portal -Fc > artifacts/portal.dump
+docker compose -f compose.yaml exec -T db pg_dump -U portal -d portal -Fc > artifacts/portal.dump
 ```
 
-- `docker compose down`: zastaví a odstraní kontejnery; data zachová.
-- `docker compose down -v`: odstraní také volumes včetně databáze a certifikátů.
+- `docker compose -f compose.yaml down`: zastaví a odstraní kontejnery; data zachová.
+- `docker compose -f compose.yaml down -v`: odstraní také volumes včetně databáze a certifikátů.

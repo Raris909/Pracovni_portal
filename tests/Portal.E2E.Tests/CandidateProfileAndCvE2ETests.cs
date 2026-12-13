@@ -8,6 +8,29 @@ namespace Portal.E2E.Tests;
 public sealed class CandidateProfileAndCvE2ETests(PlaywrightFixture fixture)
 {
     [Fact]
+    public async Task CvHistoryNavigatesBetweenPagesAndUpdatesAiDocumentChoices()
+    {
+        using var seeder = new PortalApiSeeder(fixture.BaseUrl);
+        var email = PortalUiHelpers.UniqueEmail("cv-pages");
+        var auth = await seeder.RegisterAsync(email, "Jan", "Nový", "candidate");
+        for (var i = 0; i < 21; i++)
+            await seeder.UploadPdfCvAsync(auth.AccessToken, $"cv-{i}.pdf", setAsCurrent: i == 0);
+
+        await using var context = await fixture.CreateContextAsync();
+        var page = await context.NewPageAsync();
+        await PortalUiHelpers.LoginViaUiAsync(page, email);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Životopisy" }).ClickAsync();
+        var pager = page.GetByRole(AriaRole.Navigation, new() { Name = "Stránkování životopisů" });
+        await Expect(page.Locator("tbody tr")).ToHaveCountAsync(20);
+        await pager.GetByRole(AriaRole.Button, new() { Name = "Další" }).ClickAsync();
+        await Expect(page.Locator("tbody tr")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#ai-cv-select")).ToContainTextAsync("cv-0.pdf");
+        await Expect(pager.GetByRole(AriaRole.Button, new() { Name = "Další" })).ToBeDisabledAsync();
+        await pager.GetByRole(AriaRole.Button, new() { Name = "Předchozí" }).ClickAsync();
+        await Expect(page.Locator("tbody tr")).ToHaveCountAsync(20);
+    }
+
+    [Fact]
     public async Task CandidateProfile_CanEditAndDeleteExperienceAndEducation_AndValidatesDates()
     {
         var email = PortalUiHelpers.UniqueEmail("prof-crud");

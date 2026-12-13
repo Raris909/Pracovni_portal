@@ -207,6 +207,11 @@ else
                                                 {
                                                     <span class="badge badge-info">Rezervováno</span>
                                                 }
+                                                else if (slot.IsActive && slot.IsMeetingLinkRestricted)
+                                                {
+                                                    <span class="badge badge-warning">Použitý odkaz</span>
+                                                    <div>Pro dalšího uchazeče vytvořte novou schůzku a upravte odkaz.</div>
+                                                }
                                                 else if (slot.IsActive)
                                                 {
                                                     <span class="badge badge-success">Volný</span>
@@ -281,6 +286,7 @@ else
                                 <div>
                                     <label for="slot-url">Odkaz na online pohovor (https://...)</label>
                                     <InputText @bind-Value="slotForm.MeetingUrl" id="slot-url" placeholder="https://meet.google.com/..." />
+                                    <small>Pro každého uchazeče použijte samostatnou schůzku. Po zrušení rezervace odeberte přístup i u poskytovatele.</small>
                                 </div>
 
                                 @if (editingSlotId.HasValue)

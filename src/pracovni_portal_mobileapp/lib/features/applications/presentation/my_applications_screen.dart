@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/page_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -45,10 +46,12 @@ class MyApplicationsScreen extends ConsumerStatefulWidget {
 
 class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
   ApplicationStatus? _filter;
+  int _offset = 0;
 
   @override
   Widget build(BuildContext context) {
-    final applications = ref.watch(myApplicationsProvider);
+    final provider = myApplicationsProvider((_offset, _filter));
+    final applications = ref.watch(provider);
     return Scaffold(
       appBar: AppBar(title: const Text('Moje přihlášky')),
       body: Column(
@@ -64,7 +67,7 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
                   child: FilterChip(
                     label: const Text('Všechny'),
                     selected: _filter == null,
-                    onSelected: (_) => setState(() => _filter = null),
+                    onSelected: (_) => setState(() { _offset = 0; _filter = null; }),
                   ),
                 ),
                 for (final s in ApplicationStatus.values)
@@ -73,7 +76,7 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
                     child: FilterChip(
                       label: Text(s.label),
                       selected: _filter == s,
-                      onSelected: (_) => setState(() => _filter = s),
+                      onSelected: (_) => setState(() { _offset = 0; _filter = s; }),
                     ),
                   ),
               ],
@@ -84,13 +87,12 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) =>
                   ErrorView(error: e, onRetry: () => ref.invalidate(myApplicationsProvider)),
-              data: (all) {
-                final list =
-                    _filter == null ? all : all.where((a) => a.status == _filter).toList();
+              data: (page) {
+                final list = page.items;
                 return RefreshIndicator(
                   onRefresh: () async {
                     ref.invalidate(myApplicationsProvider);
-                    await ref.read(myApplicationsProvider.future);
+                    await ref.read(provider.future);
                   },
                   child: list.isEmpty
                       ? ListView(children: [
@@ -98,8 +100,8 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
                             height: 320,
                             child: EmptyView(
                               icon: Icons.assignment_outlined,
-                              title: all.isEmpty ? 'Zatím nemáte žádné přihlášky' : 'Žádné přihlášky v tomto stavu',
-                              message: all.isEmpty
+                              title: _filter == null ? 'Zatím nemáte žádné přihlášky' : 'Žádné přihlášky v tomto stavu',
+                              message: _filter == null
                                   ? 'Najděte zajímavou pozici v záložce Nabídky.'
                                   : null,
                             ),
@@ -116,6 +118,9 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
               },
             ),
           ),
+          if (applications.valueOrNull case final page?)
+            PageControls(offset: _offset, hasNext: page.hasNext,
+                onChanged: (value) => setState(() => _offset = value)),
         ],
       ),
     );

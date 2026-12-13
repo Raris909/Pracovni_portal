@@ -17,9 +17,7 @@ JWT__SIGNINGKEY=$signing_key
 SITE_ADDRESS=localhost
 HTTP_PORT=80
 HTTPS_PORT=443
-COMPOSE_PATH_SEPARATOR=;
-COMPOSE_FILE=compose.yaml;compose.dev.yaml
 GEMINI__APIKEY=
 GEMINI__MODEL=
 EOF
-echo 'Created .env with random development secrets.'
+echo 'Created .env. Set GEMINI__MODEL before starting the API. See README.md for development and production commands.'

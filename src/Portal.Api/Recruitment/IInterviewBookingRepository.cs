@@ -13,7 +13,7 @@ public enum InterviewBookingStatus
 
 public interface IInterviewBookingRepository
 {
-    Task<IReadOnlyList<InterviewSlotResponse>?> ListAvailableSlotsAsync(
+    Task<IReadOnlyList<AvailableInterviewSlotResponse>?> ListAvailableSlotsAsync(
         Guid applicationId, Guid stageId, Guid userId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<InterviewBookingResponse>?> ListBookingsAsync(

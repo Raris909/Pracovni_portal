@@ -99,12 +99,14 @@
         </table>
         </div>
     }
+    <ListPager Page="documentsPage" OnChange="LoadHistoryAsync" Label="Stránkování životopisů" Disabled="@(busy || loading || uploading)" />
 </section>
 
 <hr />
 <CandidateCvReviewSection Documents="documents" />
 
 @code {
+    private readonly ListPage documentsPage = new();
     private const long MaxFileSizeBytes = 10 * 1024 * 1024;
 
     private List<CandidateDocumentResponse>? documents;
@@ -128,18 +130,18 @@
         await LoadHistoryAsync();
     }
 
-    private async Task LoadHistoryAsync()
+    private async Task LoadHistoryAsync(int offset = 0)
     {
         loading = true;
         try
         {
-            using var response = await Http.GetAsync("api/profile/cv/history");
+            using var response = await Http.GetAsync(ListPage.Url("api/profile/cv/history", offset));
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
             if (response.IsSuccessStatusCode)
             {
-                documents = await response.Content.ReadFromJsonAsync<List<CandidateDocumentResponse>>();
+                documents = await documentsPage.ReadAsync<CandidateDocumentResponse>(response, offset);
             }
             else
             {
@@ -241,7 +243,7 @@ content);
             if (response.IsSuccessStatusCode)
             {
                 successMessage = "Aktivní životopis byl změněn.";
-                await LoadHistoryAsync();
+                await LoadHistoryAsync(documentsPage.Offset);
             }
             else
             {

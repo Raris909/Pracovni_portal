@@ -16,7 +16,7 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileProvider);
-    final documents = ref.watch(documentsProvider).valueOrNull ?? const <CandidateDocument>[];
+    final documents = ref.watch(documentsProvider(0)).valueOrNull?.items ?? const <CandidateDocument>[];
 
     return Scaffold(
       appBar: AppBar(

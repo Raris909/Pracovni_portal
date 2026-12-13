@@ -149,6 +149,8 @@ public sealed class CandidateCvServiceTests : IDisposable
 
         public Task<IReadOnlyList<CandidateDocumentResponse>> GetCandidateDocumentsAsync(
             Guid candidateId,
+            PageQuery page,
+            bool currentFirst,
             CancellationToken cancellationToken = default)
         {
             _currentCvByCandidate.TryGetValue(candidateId, out var currentId);

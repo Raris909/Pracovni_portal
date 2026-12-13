@@ -70,6 +70,7 @@ public sealed class AccountController(AuthService authService) : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Deactivate(
         DeactivateAccountRequest request,
         CancellationToken cancellationToken)
@@ -85,6 +86,9 @@ public sealed class AccountController(AuthService authService) : ControllerBase
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Současné heslo není správné."),
             DeactivateAccountStatus.UserNotFound => Unauthorized(),
+            DeactivateAccountStatus.OwnershipTransferRequired => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Firma musí mít aktivního vlastníka. V nastavení účtu na webu vyberte pro každou takovou firmu aktuálního člena týmu."),
             _ => Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Neočekávaná chyba serveru.")
         };
     }

@@ -1,0 +1,17 @@
+@if (Page.Offset > 0 || Page.HasNext)
+{
+    <nav class="pagination" aria-label="@Label">
+        <button type="button" class="btn-secondary" disabled="@(Disabled || Page.Offset == 0)"
+                @onclick="() => OnChange.InvokeAsync(Page.Offset - ListPage.Size)">Předchozí</button>
+        <span aria-live="polite">Strana @(Page.Offset / ListPage.Size + 1)</span>
+        <button type="button" class="btn-secondary" disabled="@(Disabled || !Page.HasNext)"
+                @onclick="() => OnChange.InvokeAsync(Page.Offset + ListPage.Size)">Další</button>
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public ListPage Page { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<int> OnChange { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
+}

@@ -85,6 +85,10 @@ public sealed class ChangePasswordRequest : IValidatableObject
 
 public sealed class DeactivateAccountRequest
 {
+    // Company ID -> active company membership ID, only for companies losing their last owner.
+    [Required]
+    public Dictionary<Guid, Guid> OwnershipTransfers { get; set; } = [];
+
     [Required(ErrorMessage = "Současné heslo je povinné.")]
     [MaxLength(128)]
     public string CurrentPassword { get; set; } = "";

@@ -29,6 +29,8 @@ public interface ICandidateDocumentRepository
 
     Task<IReadOnlyList<CandidateDocumentResponse>> GetCandidateDocumentsAsync(
         Guid candidateId,
+        PageQuery page,
+        bool currentFirst,
         CancellationToken cancellationToken = default);
 
     Task<CandidateDocumentRecord?> GetDocumentByIdAsync(

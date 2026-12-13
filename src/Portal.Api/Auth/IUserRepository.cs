@@ -40,7 +40,9 @@ public interface IUserRepository
         string newPasswordHash,
         CancellationToken cancellationToken);
 
-    Task<bool> DeactivateUserAsync(
+    Task<DeactivateAccountStatus> DeactivateUserAsync(
         Guid userId,
+        string expectedPasswordHash,
+        IReadOnlyDictionary<Guid, Guid> ownershipTransfers,
         CancellationToken cancellationToken);
 }

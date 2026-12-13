@@ -7,12 +7,13 @@ using Portal.Contracts.Recruitment;
 namespace Portal.Api.Recruitment;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Authorize(Policy = UserRoles.Candidate)]
 [Route("api/applications/{applicationId:guid}/stages/{stageId:guid}")]
 public sealed class InterviewBookingsController(IInterviewBookingRepository repository) : ControllerBase
 {
     [HttpGet("slots")]
-    public async Task<ActionResult<IReadOnlyList<InterviewSlotResponse>>> ListAvailableSlots(
+    public async Task<ActionResult<IReadOnlyList<AvailableInterviewSlotResponse>>> ListAvailableSlots(
         Guid applicationId, Guid stageId, CancellationToken cancellationToken)
     {
         var userId = Guid.Parse(User.FindFirstValue("sub")!);

@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:pracovni_portal_mobileapp/features/applications/data/application_repository.dart';
-import 'package:pracovni_portal_mobileapp/features/applications/domain/application_model.dart';
+import 'package:pracovni_portal_mobileapp/core/network/list_page.dart';
 import 'package:pracovni_portal_mobileapp/features/jobs/domain/job_offer_model.dart';
 import 'package:pracovni_portal_mobileapp/features/jobs/presentation/job_detail_screen.dart';
 import 'package:pracovni_portal_mobileapp/features/jobs/presentation/jobs_feed_controller.dart';
@@ -25,8 +25,8 @@ Future<void> _openApplySheet(WidgetTester tester, List<CandidateDocument> docume
   await tester.pumpWidget(ProviderScope(
     overrides: [
       jobDetailProvider.overrideWith((ref, id) async => _job()),
-      myApplicationsProvider.overrideWith((ref) async => <ApplicationSummary>[]),
-      documentsProvider.overrideWith((ref) async => documents),
+      jobApplicationProvider.overrideWith((ref, id) async => null),
+      documentsProvider.overrideWith((ref, offset) async => ListPage(documents.skip(offset).toList())),
     ],
     child: const MaterialApp(home: JobDetailScreen(jobId: 'j1')),
   ));
@@ -67,5 +67,31 @@ void main() {
     expect(find.text('Nemáte nahraný životopis'), findsNothing);
     expect(find.text('zivotopis.pdf'), findsOneWidget);
     expect(_submitButton(tester).onPressed, isNotNull);
+  });
+
+  testWidgets('keeps CV selection across document pages', (tester) async {
+    await _openApplySheet(tester, List.generate(21, (i) => CandidateDocument(
+      id: 'd$i',
+      kind: 'cv',
+      originalFilename: 'cv$i.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2048,
+      isCurrentCv: i == 0,
+      createdAt: DateTime(2026, 12, 1),
+    )));
+    expect(find.text('cv20.pdf'), findsNothing);
+    final next = find.byTooltip('Další stránka');
+    await tester.ensureVisible(next);
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('cv20.pdf'));
+    await tester.tap(find.text('cv20.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vybrané dokumenty: 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Předchozí stránka'));
+    await tester.pumpAndSettle();
+    expect(find.text('cv0.pdf'), findsOneWidget);
+    expect(find.text('Vybrané dokumenty: 2'), findsOneWidget);
   });
 }

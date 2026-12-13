@@ -150,6 +150,7 @@ public sealed class CandidateCvReviewsController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CandidateCvReviewSummaryResponse>>> GetAll(
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var userId))
@@ -157,7 +158,7 @@ public sealed class CandidateCvReviewsController : ControllerBase
             return Unauthorized();
         }
 
-        var reviews = await _reviewRepo.GetCandidateReviewsAsync(userId, cancellationToken);
+        var reviews = await _reviewRepo.GetCandidateReviewsAsync(userId, page ?? new(), cancellationToken);
         return Ok(reviews);
     }
 

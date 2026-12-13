@@ -53,6 +53,7 @@ public sealed class CompanyApplicationRepository : ICompanyApplicationRepository
 
     public async Task<IReadOnlyList<CompanyApplicationSummaryResponse>> GetCompanyApplicationsAsync(
         Guid companyId,
+        PageQuery page,
         Guid? jobOfferId = null,
         string? status = null,
         Guid? assignedMemberId = null,
@@ -80,7 +81,8 @@ public sealed class CompanyApplicationRepository : ICompanyApplicationRepository
               AND (@JobOfferId IS NULL OR a.job_offer_id = @JobOfferId)
               AND (@Status IS NULL OR a.status = @Status)
               AND (@AssignedMemberId IS NULL OR a.assigned_member_id = @AssignedMemberId)
-            ORDER BY a.submitted_at DESC;
+            ORDER BY a.submitted_at DESC, a.id DESC
+            LIMIT @Limit OFFSET @Offset;
             """;
 
         var list = new List<CompanyApplicationSummaryResponse>();
@@ -90,6 +92,7 @@ public sealed class CompanyApplicationRepository : ICompanyApplicationRepository
         cmd.Parameters.Add(new NpgsqlParameter("JobOfferId", NpgsqlDbType.Uuid) { Value = (object?)jobOfferId ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("Status", NpgsqlDbType.Text) { Value = (object?)status ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("AssignedMemberId", NpgsqlDbType.Uuid) { Value = (object?)assignedMemberId ?? DBNull.Value });
+        page.AddParameters(cmd);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

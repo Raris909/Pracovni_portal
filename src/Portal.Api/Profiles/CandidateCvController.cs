@@ -60,10 +60,12 @@ public sealed class CandidateCvController : ControllerBase
     }
 
     /// <summary>
-    /// Lists all documents uploaded by the current candidate.
+    /// Lists a page of documents uploaded by the current candidate.
     /// </summary>
     [HttpGet("history")]
     public async Task<ActionResult<IReadOnlyList<CandidateDocumentResponse>>> GetCvHistory(
+        [FromQuery] bool currentFirst = false,
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var userId))
@@ -71,7 +73,7 @@ public sealed class CandidateCvController : ControllerBase
             return Unauthorized();
         }
 
-        var documents = await _cvService.GetDocumentsAsync(userId, cancellationToken);
+        var documents = await _cvService.GetDocumentsAsync(userId, page ?? new(), currentFirst, cancellationToken);
         return Ok(documents);
     }
 

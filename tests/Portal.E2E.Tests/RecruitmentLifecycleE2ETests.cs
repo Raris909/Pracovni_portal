@@ -150,14 +150,19 @@ public sealed class RecruitmentLifecycleE2ETests(PlaywrightFixture fixture)
         await Expect(candidatePage.GetByRole(AriaRole.Heading, new() { Name = jobTitle })).ToBeVisibleAsync();
 
         var interviewSection = candidatePage.Locator(".interview-section");
+        var meetingLink = interviewSection.Locator("a[href='https://meet.example.cz/e2e-pohovor']");
+        await Expect(interviewSection).ToContainTextAsync("Online pohovor");
+        await Expect(meetingLink).ToHaveCountAsync(0);
         await Expect(interviewSection.GetByRole(AriaRole.Button, new() { Name = "Rezervovat" })).ToBeVisibleAsync();
         await interviewSection.GetByRole(AriaRole.Button, new() { Name = "Rezervovat" }).ClickAsync();
         await Expect(interviewSection.Locator("p[role='status']")).ToContainTextAsync("Termín pohovoru byl úspěšně rezervován.");
         await Expect(interviewSection).ToContainTextAsync("Potvrzeno");
+        await Expect(meetingLink).ToBeVisibleAsync();
 
         await interviewSection.GetByRole(AriaRole.Button, new() { Name = "Zrušit rezervaci" }).ClickAsync();
         await Expect(interviewSection.Locator("p[role='status']")).ToContainTextAsync("Rezervace byla zrušena.");
         await Expect(interviewSection).ToContainTextAsync("Historie zrušených rezervací (1)");
+        await Expect(meetingLink).ToHaveCountAsync(0);
 
         await interviewSection.GetByRole(AriaRole.Button, new() { Name = "Rezervovat" }).ClickAsync();
         await Expect(interviewSection.Locator("p[role='status']")).ToContainTextAsync("Termín pohovoru byl úspěšně rezervován.");

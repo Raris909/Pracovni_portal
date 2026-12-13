@@ -19,12 +19,14 @@ public sealed class CandidateApplicationsController : ControllerBase
     }
 
     /// <summary>
-    /// Lists all job applications submitted by the currently authenticated candidate,
+    /// Lists a page of job applications submitted by the currently authenticated candidate,
     /// including their current status and active recruitment round.
     /// </summary>
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CandidateApplicationSummaryResponse>>> GetMyApplications(
         [FromQuery] string? status = null,
+        [FromQuery] Guid? jobOfferId = null,
+        [FromQuery] PageQuery? page = null,
         CancellationToken cancellationToken = default)
     {
         if (!TryGetUserId(out var candidateId))
@@ -47,6 +49,8 @@ public sealed class CandidateApplicationsController : ControllerBase
 
         var applications = await _repository.GetCandidateApplicationsAsync(
             candidateId,
+            page ?? new(),
+            jobOfferId,
             normalizedStatus,
             cancellationToken);
 

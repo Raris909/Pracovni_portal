@@ -38,7 +38,7 @@
         {
             <div class="field-row">
                 <div>
-                    <label for="ai-cv-select">Vyberte životopis k analýze</label>
+                    <label for="ai-cv-select">Vyberte životopis z aktuální stránky k analýze</label>
                     <select id="ai-cv-select" @bind="selectedDocumentId">
                         <option value="">Aktivní (hlavní) životopis</option>
                         @foreach (var doc in CvDocuments)
@@ -63,7 +63,7 @@
         else if (reviews.Count > 0)
         {
             <div style="margin-bottom: 1rem;">
-                <label for="ai-review-history">Historie hodnocení (@reviews.Count)</label>
+                <label for="ai-review-history">Historie hodnocení</label>
                 <select id="ai-review-history" value="@selectedReviewId" @onchange="OnSelectedReviewChanged">
                     @foreach (var item in reviews)
                     {
@@ -76,6 +76,8 @@
                 </select>
             </div>
         }
+
+        <ListPager Page="reviewsPage" OnChange="LoadReviewsAsync" Label="Stránkování AI hodnocení" Disabled="@(loading || loadingDetail || analyzing)" />
 
         @if (loadingDetail)
         {
@@ -180,6 +182,7 @@
     </section>
 
 @code {
+    private readonly ListPage reviewsPage = new();
     [Parameter] public IReadOnlyList<CandidateDocumentResponse>? Documents { get; set; }
 
     private List<CandidateCvReviewSummaryResponse> reviews = [];
@@ -198,6 +201,12 @@
     private IReadOnlyList<CandidateDocumentResponse> CvDocuments =>
         Documents?.Where(d => d.Kind == CandidateDocumentKinds.Cv).ToList() ?? [];
 
+    protected override void OnParametersSet()
+    {
+        if (selectedDocumentId.Length > 0 && !CvDocuments.Any(d => d.Id.ToString() == selectedDocumentId))
+            selectedDocumentId = "";
+    }
+
     protected override async Task OnInitializedAsync()
     {
         if (Session.User is null || Session.User.Role != UserRoles.Candidate)
@@ -206,21 +215,24 @@
         await LoadReviewsAsync();
     }
 
-    private async Task LoadReviewsAsync()
+    private async Task LoadReviewsAsync(int offset = 0)
     {
         loading = true;
         try
         {
-            using var response = await Http.GetAsync("api/profiles/me/cv-reviews");
+            using var response = await Http.GetAsync(ListPage.Url("api/profiles/me/cv-reviews", offset));
             if (HandleUnauthorized(response.StatusCode))
                 return;
 
             if (response.IsSuccessStatusCode)
             {
-                reviews = (await response.Content.ReadFromJsonAsync<List<CandidateCvReviewSummaryResponse>>() ?? [])
-                    .OrderByDescending(r => r.CreatedAt)
-                    .ToList();
+                reviews = await reviewsPage.ReadAsync<CandidateCvReviewSummaryResponse>(response, offset);
 
+                if (activeReview is not null && !reviews.Any(item => item.Id == activeReview.Id))
+                {
+                    activeReview = null;
+                    selectedReviewId = "";
+                }
                 if (reviews.Count > 0 && activeReview is null)
                 {
                     selectedReviewId = reviews[0].Id.ToString();

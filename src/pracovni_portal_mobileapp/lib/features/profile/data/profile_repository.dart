@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/list_page.dart';
 import '../../../core/utils/formatters.dart';
 import '../domain/candidate_profile_model.dart';
 import '../domain/cv_review_model.dart';
@@ -110,12 +111,12 @@ class ProfileRepository {
   // ---- CV documents: /api/profile/cv ------------------------------------
 
   /// `GET /api/profile/cv/history`
-  Future<List<CandidateDocument>> getDocuments() => apiCall(() async {
-        final r = await _dio.get<List<dynamic>>('/api/profile/cv/history');
+  Future<List<CandidateDocument>> getDocuments({int offset = 0}) => apiCall(() async {
+        final r = await _dio.get<List<dynamic>>('/api/profile/cv/history',
+            queryParameters: {...ListPage.query(offset), 'currentFirst': true});
         return r.data!
             .map((e) => CandidateDocument.fromJson(e as Map<String, dynamic>))
-            .toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            .toList();
       });
 
   /// `POST /api/profile/cv` (multipart `file`, `.pdf`/`.docx`, max 10 MB).
@@ -149,12 +150,12 @@ class ProfileRepository {
 
   // ---- AI CV reviews: /api/profile/cv/reviews -----------------------
 
-  Future<List<CvReviewSummary>> getReviews() => apiCall(() async {
-        final r = await _dio.get<List<dynamic>>('/api/profile/cv/reviews');
+  Future<List<CvReviewSummary>> getReviews({int offset = 0}) => apiCall(() async {
+        final r = await _dio.get<List<dynamic>>('/api/profile/cv/reviews',
+            queryParameters: ListPage.query(offset));
         return r.data!
             .map((e) => CvReviewSummary.fromJson(e as Map<String, dynamic>))
-            .toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            .toList();
       });
 
   Future<CandidateCvReview> getReview(String id) => apiCall(() async {
@@ -183,11 +184,11 @@ final profileRepositoryProvider =
 final profileProvider = FutureProvider.autoDispose<CandidateProfile>(
     (ref) => ref.watch(profileRepositoryProvider).getProfile());
 
-final documentsProvider = FutureProvider.autoDispose<List<CandidateDocument>>(
-    (ref) => ref.watch(profileRepositoryProvider).getDocuments());
+final documentsProvider = FutureProvider.autoDispose.family<ListPage<CandidateDocument>, int>(
+    (ref, offset) async => ListPage(await ref.watch(profileRepositoryProvider).getDocuments(offset: offset)));
 
-final cvReviewsProvider = FutureProvider.autoDispose<List<CvReviewSummary>>(
-    (ref) => ref.watch(profileRepositoryProvider).getReviews());
+final cvReviewsProvider = FutureProvider.autoDispose.family<ListPage<CvReviewSummary>, int>(
+    (ref, offset) async => ListPage(await ref.watch(profileRepositoryProvider).getReviews(offset: offset)));
 
 final cvReviewDetailProvider = FutureProvider.autoDispose.family<CandidateCvReview, String>(
     (ref, id) => ref.watch(profileRepositoryProvider).getReview(id));

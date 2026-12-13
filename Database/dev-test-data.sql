@@ -119,7 +119,7 @@ BEGIN
                 date_trunc('day', now()) + make_interval(days => v_day, hours => 9 + i),
                 date_trunc('day', now()) + make_interval(days => v_day, hours => 10 + i),
                 CASE WHEN i % 2 = 0 THEN 'Praha, Karlínské náměstí 1' END,
-                CASE WHEN i % 2 = 1 THEN 'https://meet.example.com/technova' END);
+                CASE WHEN i % 2 = 1 THEN 'https://meet.example.com/technova/' || gen_random_uuid() END);
         END LOOP;
         v_day := v_day + 1;
     END LOOP;

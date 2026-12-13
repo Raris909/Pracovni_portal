@@ -124,7 +124,8 @@ public sealed class CompanyRepository(NpgsqlDataSource database) : ICompanyRepos
         await using var command = database.CreateCommand($"""
             SELECT {MemberColumns}
             FROM portal.company_members m JOIN portal.users u ON u.id = m.user_id
-            WHERE m.company_id = $1 AND m.is_active
+            JOIN portal.roles r ON r.id = u.role_id
+            WHERE m.company_id = $1 AND m.is_active AND u.is_active AND r.name = 'company'
             ORDER BY u.last_name, u.first_name, m.id
             """);
         command.Parameters.AddWithValue(companyId);

@@ -26,7 +26,8 @@ public enum DeactivateAccountStatus
 {
     Success,
     UserNotFound,
-    InvalidCurrentPassword
+    InvalidCurrentPassword,
+    OwnershipTransferRequired
 }
 
 public sealed class AuthService(
@@ -148,7 +149,7 @@ public sealed class AuthService(
         if (verificationResult == PasswordVerificationResult.Failed)
             return DeactivateAccountStatus.InvalidCurrentPassword;
 
-        var deactivated = await userRepository.DeactivateUserAsync(user.Id, cancellationToken);
-        return deactivated ? DeactivateAccountStatus.Success : DeactivateAccountStatus.UserNotFound;
+        return await userRepository.DeactivateUserAsync(
+            user.Id, passwordHash, request.OwnershipTransfers, cancellationToken);
     }
 }

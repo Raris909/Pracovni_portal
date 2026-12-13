@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/page_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -19,6 +20,7 @@ class CvManagerScreen extends ConsumerStatefulWidget {
 class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
   static const _maxBytes = 10 * 1024 * 1024; // matches [RequestSizeLimit] on the API
 
+  int _offset = 0;
   bool _uploading = false;
 
   Future<void> _upload() async {
@@ -46,6 +48,7 @@ class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
             path: picked.path,
             bytes: picked.bytes,
           );
+      if (mounted) setState(() => _offset = 0);
       ref
         ..invalidate(documentsProvider)
         ..invalidate(profileProvider);
@@ -60,6 +63,7 @@ class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
   Future<void> _setCurrent(CandidateDocument doc) async {
     try {
       await ref.read(profileRepositoryProvider).setCurrentCv(doc.id);
+      if (mounted) setState(() => _offset = 0);
       ref
         ..invalidate(documentsProvider)
         ..invalidate(profileProvider);
@@ -71,7 +75,7 @@ class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final docs = ref.watch(documentsProvider);
+    final docs = ref.watch(documentsProvider(_offset));
     return Scaffold(
       appBar: AppBar(title: const Text('Moje CV')),
       floatingActionButton: FloatingActionButton.extended(
@@ -81,11 +85,14 @@ class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
             : const Icon(Icons.upload_file),
         label: Text(_uploading ? 'Nahrávám…' : 'Nahrát CV'),
       ),
+      bottomNavigationBar: docs.valueOrNull == null ? null : SafeArea(
+        child: PageControls(offset: _offset, hasNext: docs.requireValue.hasNext,
+            onChanged: (value) => setState(() => _offset = value))),
       body: docs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(documentsProvider)),
-        data: (list) {
-          final cvs = list.where((d) => d.isCv).toList();
+        data: (page) {
+          final cvs = page.items.where((d) => d.isCv).toList();
           if (cvs.isEmpty) {
             return const EmptyView(
               icon: Icons.description_outlined,
@@ -96,7 +103,7 @@ class _CvManagerScreenState extends ConsumerState<CvManagerScreen> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(documentsProvider);
-              await ref.read(documentsProvider.future);
+              await ref.read(documentsProvider(_offset).future);
             },
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),

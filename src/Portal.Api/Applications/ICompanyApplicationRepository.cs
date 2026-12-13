@@ -30,6 +30,7 @@ public interface ICompanyApplicationRepository
 
     Task<IReadOnlyList<CompanyApplicationSummaryResponse>> GetCompanyApplicationsAsync(
         Guid companyId,
+        PageQuery page,
         Guid? jobOfferId = null,
         string? status = null,
         Guid? assignedMemberId = null,

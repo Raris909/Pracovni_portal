@@ -17,6 +17,8 @@ public sealed class CandidateApplicationRepository : ICandidateApplicationReposi
 
     public async Task<IReadOnlyList<CandidateApplicationSummaryResponse>> GetCandidateApplicationsAsync(
         Guid candidateId,
+        PageQuery page,
+        Guid? jobOfferId = null,
         string? statusFilter = null,
         CancellationToken cancellationToken = default)
     {
@@ -59,7 +61,9 @@ public sealed class CandidateApplicationRepository : ICandidateApplicationReposi
             ) cs ON true
             WHERE a.candidate_id = @CandidateId
               AND (@StatusFilter IS NULL OR a.status = @StatusFilter)
-            ORDER BY a.submitted_at DESC;
+              AND (@JobOfferId IS NULL OR a.job_offer_id = @JobOfferId)
+            ORDER BY a.submitted_at DESC, a.id DESC
+            LIMIT @Limit OFFSET @Offset;
             """;
 
         var results = new List<CandidateApplicationSummaryResponse>();
@@ -68,6 +72,8 @@ public sealed class CandidateApplicationRepository : ICandidateApplicationReposi
         await using var cmd = new NpgsqlCommand(sql, connection);
         cmd.Parameters.AddWithValue("CandidateId", candidateId);
         cmd.Parameters.AddWithValue("StatusFilter", NpgsqlDbType.Text, (object?)statusFilter ?? DBNull.Value);
+        page.AddParameters(cmd);
+        cmd.Parameters.AddWithValue("JobOfferId", NpgsqlDbType.Uuid, (object?)jobOfferId ?? DBNull.Value);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))

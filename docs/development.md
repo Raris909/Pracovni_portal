@@ -1,10 +1,10 @@
 # Vývoj
 
-Požadavky: .NET 10 SDK, Docker s Compose v2, Bash, OpenSSL.
+Požadavky: .NET 10 SDK, Docker Compose s [podporou `!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value), Bash, OpenSSL.
 
 ## Lokální spuštění
 
-Při prvním použití vytvořit `.env`: `bash scripts/setup-env.sh`.
+Dokončete [přípravu konfigurace](../README.md#příprava). Celý stack v Dockeru spustíte podle [lokálního návodu](../README.md#lokální-vývoj). Pro vývoj přes `dotnet watch` spusťte v Dockeru pouze databázi a migrace.
 
 ```bash
 docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db
@@ -36,6 +36,7 @@ dotnet watch --project src/Portal.Web
 - Nainstalovat doporučená rozšíření z [.vscode/extensions.json](../.vscode/extensions.json).
 - **Portal: Full stack** → `F5`: sestavení, databáze, API, web; ladění webu používá Chrome.
 - Task **dev: watch**: oba projekty s hot reloadem; web otevřít ručně.
+- Úlohy **docker: up**, **docker: down** a **docker: logs** používají vývojovou konfiguraci s porty vázanými na `127.0.0.1`.
 - Task **db: stop**: zastavení databáze se zachováním dat.
 
 ## Sestavení a testy
@@ -97,11 +98,21 @@ Projekt `tests/Portal.E2E.Tests` testuje kompletní uživatelské scénáře v p
    dotnet run --project src/Portal.Api
    ```
 
+   ```bash
+   # Linux
+   RateLimiting__AuthPermitLimit=1000 dotnet run --project src/Portal.Api
+   ```
+
    A testy následně spustit proti lokálnímu webu:
 
    ```powershell
    $env:PORTAL_E2E_BASE_URL = "http://localhost:5180"
    dotnet test tests/Portal.E2E.Tests
+   ```
+
+   ```bash
+   # Linux
+   PORTAL_E2E_BASE_URL=http://localhost:5180 dotnet test tests/Portal.E2E.Tests
    ```
 
 | Proměnná prostředí | Výchozí hodnota | Účel |

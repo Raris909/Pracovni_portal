@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/page_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -21,6 +22,7 @@ class CvAiReviewScreen extends ConsumerStatefulWidget {
 }
 
 class _CvAiReviewScreenState extends ConsumerState<CvAiReviewScreen> {
+  int _offset = 0;
   String? _selectedId;
   bool _running = false;
 
@@ -32,7 +34,7 @@ class _CvAiReviewScreenState extends ConsumerState<CvAiReviewScreen> {
           );
       ref.invalidate(cvReviewsProvider);
       if (!mounted) return;
-      setState(() => _selectedId = review.id);
+      setState(() { _offset = 0; _selectedId = review.id; });
       if (review.status == CvReviewStatus.failed) {
         showSnack(context, review.errorMessage ?? 'Analýza CV se nezdařila.', error: true);
       }
@@ -45,7 +47,7 @@ class _CvAiReviewScreenState extends ConsumerState<CvAiReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final reviews = ref.watch(cvReviewsProvider);
+    final reviews = ref.watch(cvReviewsProvider(_offset));
     final hasCv = ref.watch(profileProvider).valueOrNull?.currentCvId != null;
 
     return Scaffold(
@@ -53,7 +55,8 @@ class _CvAiReviewScreenState extends ConsumerState<CvAiReviewScreen> {
       body: reviews.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(cvReviewsProvider)),
-        data: (list) {
+        data: (page) {
+          final list = page.items;
           final selectedId = _selectedId ?? (list.isNotEmpty ? list.first.id : null);
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -107,6 +110,11 @@ class _CvAiReviewScreenState extends ConsumerState<CvAiReviewScreen> {
                     ),
                   ),
               ],
+              PageControls(offset: _offset, hasNext: page.hasNext,
+                  onChanged: (value) => setState(() {
+                    _offset = value;
+                    _selectedId = null;
+                  })),
             ],
           );
         },

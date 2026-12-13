@@ -106,7 +106,7 @@ public sealed class ApplicationFlowsAndHrAiE2ETests(PlaywrightFixture fixture)
             if (!fixture.UseRealAi)
             {
                 await page.RouteAsync(
-                new Regex(@"/api/companies/[^/]+/applications/[^/]+/cv-reviews(/.*)?$"),
+                new Regex(@"/api/companies/[^/]+/applications/[^/]+/cv-reviews([/?].*)?$"),
                 async route =>
                 {
                     var now = DateTimeOffset.UtcNow;

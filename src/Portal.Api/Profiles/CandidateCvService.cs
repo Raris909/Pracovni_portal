@@ -104,8 +104,10 @@ public sealed class CandidateCvService
 
     public Task<IReadOnlyList<CandidateDocumentResponse>> GetDocumentsAsync(
         Guid candidateId,
+        PageQuery page,
+        bool currentFirst,
         CancellationToken cancellationToken = default) =>
-        _repository.GetCandidateDocumentsAsync(candidateId, cancellationToken);
+        _repository.GetCandidateDocumentsAsync(candidateId, page, currentFirst, cancellationToken);
 
     public async Task<CandidateDocumentResponse?> GetCurrentCvMetadataAsync(
         Guid candidateId,

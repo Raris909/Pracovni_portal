@@ -58,7 +58,7 @@ flowchart TD
 | `GET /api/account` | Aktivní účet a platný JWT | Údaje aktuálního účtu (včetně telefonu); jinak `401` |
 | `PUT /api/account` | Aktivní účet a platný JWT | Aktualizace jména, příjmení a telefonu; `200` + aktualizovaný účet, neplatné údaje `400` |
 | `PUT /api/account/password` | Aktivní účet a platný JWT | Změna hesla po ověření současného hesla; `204`, nesprávné současné heslo či neplatné nové heslo `400` |
-| `POST /api/account/deactivate` | Aktivní účet a platný JWT | Deaktivace účtu a aktivních firemních členství po ověření hesla; `204`, nesprávné heslo `400` |
+| `POST /api/account/deactivate` | Aktivní účet a platný JWT | Po ověření hesla předá vlastnictví a deaktivuje účet i členství. Úspěch `204`, nesprávné heslo `400`, chybějící či neplatný převod `409`. |
 | `GET /api/profile` | Aktivní účet `candidate` | Kompletní profil uchazeče (údaje, praxe, vzdělání) |
 | `PUT /api/profile` | Aktivní účet `candidate` | Aktualizace základních údajů a dovedností, `200` |
 | `GET /api/profile/experiences` | Aktivní účet `candidate` | Seznam vlastních pracovních zkušeností |
@@ -99,9 +99,9 @@ flowchart TD
 | `POST /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots` | Aktivní účet `company` a členství | Nový termín aktivního HR stejné firmy; `201`, překryv `409` |
 | `PUT /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots/{slotId}` | Aktivní účet `company` a členství | Úprava termínu nebo jeho reaktivace; překryv či rezervace `409` |
 | `DELETE /api/companies/{companyId}/jobs/{jobId}/stages/{stageId}/slots/{slotId}` | Aktivní účet `company` a členství | Deaktivace neobsazeného termínu se zachováním historie; `204`, obsazený `409` |
-| `GET /api/applications/{applicationId}/stages/{stageId}/slots` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Dostupné budoucí termíny bez překryvu uchazeče |
-| `GET /api/applications/{applicationId}/stages/{stageId}/bookings` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Vlastní rezervace včetně historie zrušení |
-| `POST /api/applications/{applicationId}/stages/{stageId}/bookings` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Rezervace dostupného termínu; `201`, duplicita nebo nedostupnost `409` |
+| `GET /api/applications/{applicationId}/stages/{stageId}/slots` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Dostupné termíny obsahují pouze `id`, `startsAt`, `endsAt` a `isOnline` |
+| `GET /api/applications/{applicationId}/stages/{stageId}/bookings` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Vlastní rezervace včetně historie. Odkaz je dostupný jen u potvrzené rezervace do konce pohovoru. |
+| `POST /api/applications/{applicationId}/stages/{stageId}/bookings` | Aktivní účet `candidate`, vlastní přihláška a přiřazené kolo pohovoru | Rezervace dostupného termínu vrátí `201`. Duplicita, nedostupnost nebo odkaz používaný jiným uchazečem vrátí `409`. |
 | `DELETE /api/applications/{applicationId}/stages/{stageId}/bookings/{bookingId}` | Aktivní účet `candidate`, vlastní rezervace | Zrušení budoucí potvrzené rezervace; `204`, nepovolený stav nebo uplynulý začátek `409` |
 | `POST /api/companies/{companyId}/jobs/{jobId}/publish` | Aktivní účet `company` a členství | Publikace konceptu s budoucím nebo neurčeným deadlinem; `200` + detail, nepovolený stav či uplynulý deadline `409` |
 | `POST /api/companies/{companyId}/jobs/{jobId}/close` | Aktivní účet `company` a členství | Uzavření publikované nabídky se zachováním `publishedAt`; `200` + detail, nepovolený stav `409` |
@@ -133,6 +133,14 @@ flowchart TD
 - Správu HR týmu provádí `owner` nebo `admin`; členství vlastníka je chráněné proti smazání i změně role.
 - AI analýza CV (`GeminiCvAnalysisClient`): API klíč se posílá v hlavičce `x-goog-api-key` (ne v URL), timeout HTTP klienta je 45 s, extrakce `.docx` blokuje DTD/XXE a omezuje velikost rozbaleného XML (5 MB), systémové instrukce jsou oddělené (`system_instruction`) a interní výjimky se klientovi maskují řízenou hláškou.
 - Rate limiting (`ai-cv-review`): `POST` endpointy AI analýz omezují požadavky na 10 za minutu na uživatele (`429 Too Many Requests` s hlavičkou `Retry-After`).
+
+### Deaktivace účtu vlastníka
+
+Ve webovém formuláři **Můj účet → Deaktivace účtu** se po zaškrtnutí potvrzení zobrazí výběr nástupce u každé firmy, která by zůstala bez aktivního vlastníka. Pokud uživatel nemá komu předat vlastnictví, nejprve přidá kolegu v sekci HR tým. Ostatní účty mohou dál odesílat jen `currentPassword`.
+
+`POST /api/account/deactivate` přijímá vedle hesla volitelný objekt `ownershipTransfers`. Klíč je ID firmy a hodnota je ID aktivního členství nástupce z `GET /api/companies/{companyId}/members`. Nástupcem může být správce nebo náborář s aktivním firemním účtem ve stejné firmě. Za dalšího vlastníka se počítá pouze aktivní člen s rolí `owner` a aktivním firemním účtem.
+
+API zamyká firmy v pořadí podle ID a znovu ověřuje složení týmu v transakci. Při chybějícím, nadbytečném nebo neplatném převodu vrátí `409` a celý požadavek vrátí zpět. Po změně týmu je potřeba znovu načíst dostupná členství. Při úspěchu zůstávají nabídky i historické vazby na pracovníky zachovány. Předání vlastnictví samo nepřerozděluje přihlášky ani termíny pohovorů.
 
 ## Pravidla pro další vývoj
 

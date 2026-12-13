@@ -15,10 +15,14 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
     {
         using var client = fixture.CreateClient();
         var context = await CreateScenarioAsync(client);
-        var available = Assert.Single((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        var available = Assert.Single((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(context.SlotId, available.Id);
-        Assert.True(available.IsActive);
-        Assert.False(available.IsBooked);
+        Assert.True(available.IsOnline);
+        Assert.Equal(start, available.StartsAt);
+        Assert.Equal(start.AddHours(1), available.EndsAt);
+        var json = await client.GetStringAsync($"{context.Path}/slots");
+        Assert.DoesNotContain("meetingUrl", json);
+        Assert.DoesNotContain("meet.example.com", json);
         Assert.Empty((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!);
 
         var response = await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId));
@@ -40,23 +44,109 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         Assert.NotEqual(default, booking.BookedAt);
         Assert.Equal(booking.BookedAt, booking.UpdatedAt);
         Assert.Equal(booking, Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>(response.Headers.Location))!));
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).StatusCode);
         var cancelled = Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!);
-        Assert.Equal(booking with { Status = "cancelled", CancelledAt = cancelled.CancelledAt, UpdatedAt = cancelled.UpdatedAt }, cancelled);
+        Assert.Equal(booking with { Status = "cancelled", MeetingUrl = null, Location = null, CancelledAt = cancelled.CancelledAt, UpdatedAt = cancelled.UpdatedAt }, cancelled);
         Assert.NotNull(cancelled.CancelledAt);
         Assert.True(cancelled.CancelledAt >= cancelled.BookedAt);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).StatusCode);
         Assert.Equal(cancelled, Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!));
-        Assert.Single((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Single((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         var rebooked = await BookAsync(client, context, context.SlotId);
         Assert.NotEqual(cancelled.Id, rebooked.Id);
         Assert.Equal(new[] { cancelled, rebooked }, await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"));
         Assert.Equal("submitted", await fixture.QueryAsync("SELECT status FROM portal.applications WHERE id = $1", context.ApplicationId));
         Assert.Equal("pending", await fixture.QueryAsync("SELECT status FROM portal.application_stages WHERE application_id = $1", context.ApplicationId));
+    }
+
+    [Fact]
+    public async Task ReassignmentRequiresNewMeetingAndNeverExposesItInCancelledHistory()
+    {
+        using var first = fixture.CreateClient();
+        var context = await CreateScenarioAsync(first);
+        using var second = fixture.CreateClient();
+        var candidate = await RegisterAsync(second);
+        var other = context with
+        {
+            CandidateId = candidate.Id,
+            ApplicationId = await CreateApplicationAsync(candidate.Id, context.JobId, context.CompanyId, context.StageId)
+        };
+        using var hr = fixture.CreateClient();
+        hr.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", context.HrToken);
+        var booking = await BookAsync(first, context, context.SlotId);
+        Assert.Equal(HttpStatusCode.NotFound, (await second.GetAsync($"{context.Path}/bookings")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await first.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).StatusCode);
+
+        Assert.Empty((await second.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{other.Path}/slots"))!);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await second.PostAsJsonAsync($"{other.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
+        var restricted = Assert.Single((await hr.GetFromJsonAsync<InterviewSlotResponse[]>(context.HrPath))!);
+        Assert.True(restricted.IsMeetingLinkRestricted);
+        Assert.Equal(booking.MeetingUrl, restricted.MeetingUrl);
+
+        const string replacement = "https://meet.example.com/new-interview";
+        var update = await hr.PutAsJsonAsync($"{context.HrPath}/{context.SlotId}",
+            new UpsertInterviewSlotRequest(context.MemberId, start, start.AddHours(1), "Brno", replacement));
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        Assert.False((await update.Content.ReadFromJsonAsync<InterviewSlotResponse>())!.IsMeetingLinkRestricted);
+        Assert.DoesNotContain(replacement, await second.GetStringAsync($"{other.Path}/slots"));
+        Assert.Equal(replacement, (await BookAsync(second, other, context.SlotId)).MeetingUrl);
+        var history = await first.GetAsync($"{context.Path}/bookings");
+        Assert.True(history.Headers.CacheControl?.NoStore);
+        var cancelled = Assert.Single((await history.Content.ReadFromJsonAsync<InterviewBookingResponse[]>())!);
+        Assert.Null(cancelled.MeetingUrl);
+        Assert.Null(cancelled.Location);
+        Assert.Equal(HttpStatusCode.NotFound, (await first.GetAsync($"{other.Path}/bookings")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TwoCandidatesCannotClaimSameMeetingAcrossDifferentSlots()
+    {
+        using var first = fixture.CreateClient();
+        using var second = fixture.CreateClient();
+        var context = await CreateScenarioAsync(first);
+        var otherId = await CreateApplicationAsync((await RegisterAsync(second)).Id, context.JobId, context.CompanyId, context.StageId);
+        var otherSlot = await CreateSlotAsync(context, start.AddHours(2));
+        var responses = await Task.WhenAll(
+            first.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId)),
+            second.PostAsJsonAsync($"/api/applications/{otherId}/stages/{context.StageId}/bookings", new CreateInterviewBookingRequest(otherSlot)));
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task PreviouslyPublishedMeetingCannotBeClaimedByAnyCandidate()
+    {
+        using var client = fixture.CreateClient();
+        var context = await CreateScenarioAsync(client);
+        await fixture.QueryAsync("""
+            INSERT INTO portal.interview_meeting_links (company_id, link_hash)
+            SELECT company_id, portal.meeting_link_hash(meeting_url) FROM portal.interview_slots WHERE id = $1
+            """, context.SlotId);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
+    }
+
+    [Fact]
+    public async Task InPersonSlotCanBeReassignedWithoutChangingLocation()
+    {
+        using var first = fixture.CreateClient();
+        var context = await CreateScenarioAsync(first);
+        await fixture.QueryAsync("UPDATE portal.interview_slots SET meeting_url = NULL WHERE id = $1", context.SlotId);
+        var available = Assert.Single((await first.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.False(available.IsOnline);
+        var booking = await BookAsync(first, context, context.SlotId);
+        Assert.Equal(HttpStatusCode.NoContent, (await first.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).StatusCode);
+        using var second = fixture.CreateClient();
+        var otherId = await CreateApplicationAsync((await RegisterAsync(second)).Id, context.JobId, context.CompanyId, context.StageId);
+        var next = await BookAsync(second, context with { ApplicationId = otherId }, context.SlotId);
+        Assert.Null(next.MeetingUrl);
+        Assert.Equal("Praha", next.Location);
     }
 
     [Theory]
@@ -69,7 +159,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         var context = await CreateScenarioAsync(client);
         var booking = await BookAsync(client, context, context.SlotId);
         await fixture.QueryAsync("UPDATE portal.applications SET status = $2 WHERE id = $1", context.ApplicationId, status);
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
         Assert.Equal(booking, Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!));
@@ -89,7 +179,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
             UPDATE portal.application_stages SET status = $2, started_at = now(), completed_at = now()
             WHERE application_id = $1
             """, context.ApplicationId, status);
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
     }
@@ -102,7 +192,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         await fixture.QueryAsync("UPDATE portal.applications SET status = 'in_progress' WHERE id = $1", context.ApplicationId);
         await fixture.QueryAsync("UPDATE portal.application_stages SET status = 'in_progress', started_at = now() WHERE application_id = $1", context.ApplicationId);
         await fixture.QueryAsync("UPDATE portal.job_offers SET status = 'closed' WHERE id = $1", context.JobId);
-        Assert.Single((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Single((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         await BookAsync(client, context, context.SlotId);
     }
 
@@ -117,7 +207,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         using var client = fixture.CreateClient();
         var context = await CreateScenarioAsync(client);
         await fixture.QueryAsync(sql, context.SlotId);
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(context.SlotId))).StatusCode);
         Assert.Equal(0L, await fixture.QueryAsync("SELECT count(*) FROM portal.interview_bookings WHERE application_id = $1", context.ApplicationId));
@@ -138,6 +228,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
                 UPDATE portal.interview_slots SET starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' WHERE id = $1
                 """, context.SlotId);
         var before = Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!);
+        Assert.Null(before.MeetingUrl);
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).StatusCode);
         Assert.Equal(before, Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!));
     }
@@ -151,7 +242,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         var booking = await BookAsync(client, context, context.SlotId);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{context.Path}/bookings", new CreateInterviewBookingRequest(secondSlot))).StatusCode);
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal(booking, Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!));
     }
 
@@ -162,11 +253,11 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         var first = await CreateScenarioAsync(client);
         var second = await CreateScenarioAsync(client, first.CandidateId);
         await BookAsync(client, first, first.SlotId);
-        Assert.Empty((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{second.Path}/slots"))!);
+        Assert.Empty((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{second.Path}/slots"))!);
         Assert.Equal(HttpStatusCode.Conflict,
             (await client.PostAsJsonAsync($"{second.Path}/bookings", new CreateInterviewBookingRequest(second.SlotId))).StatusCode);
         var adjacent = await CreateSlotAsync(second, start.AddHours(1));
-        Assert.Equal(adjacent, Assert.Single((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{second.Path}/slots"))!).Id);
+        Assert.Equal(adjacent, Assert.Single((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{second.Path}/slots"))!).Id);
         await BookAsync(client, second, adjacent);
     }
 
@@ -312,7 +403,7 @@ public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<Ap
         var responses = await Task.WhenAll(client.DeleteAsync($"{context.Path}/bookings/{booking.Id}"),
             client.DeleteAsync($"{context.Path}/bookings/{booking.Id}"));
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
-        Assert.Single((await client.GetFromJsonAsync<InterviewSlotResponse[]>($"{context.Path}/slots"))!);
+        Assert.Single((await client.GetFromJsonAsync<AvailableInterviewSlotResponse[]>($"{context.Path}/slots"))!);
         Assert.Equal("cancelled", Assert.Single((await client.GetFromJsonAsync<InterviewBookingResponse[]>($"{context.Path}/bookings"))!).Status);
     }
 

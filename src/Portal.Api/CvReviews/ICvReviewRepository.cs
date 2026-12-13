@@ -36,6 +36,7 @@ public interface ICvReviewRepository
 
     Task<IReadOnlyList<CandidateCvReviewSummaryResponse>> GetCandidateReviewsAsync(
         Guid candidateId,
+        PageQuery page,
         CancellationToken cancellationToken = default);
 
     Task<Guid?> GetActiveCompanyMemberIdAsync(
@@ -79,5 +80,6 @@ public interface ICvReviewRepository
     Task<IReadOnlyList<ApplicationCvReviewSummaryResponse>> GetApplicationReviewsAsync(
         Guid companyId,
         Guid applicationId,
+        PageQuery page,
         CancellationToken cancellationToken = default);
 }

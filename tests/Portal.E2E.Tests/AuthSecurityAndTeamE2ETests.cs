@@ -77,6 +77,34 @@ public sealed class AuthSecurityAndTeamE2ETests(PlaywrightFixture fixture)
     }
 
     [Fact]
+    public async Task LastOwnerMustChooseSuccessorBeforeDeactivation()
+    {
+        using var seeder = new PortalApiSeeder(fixture.BaseUrl);
+        var ownerEmail = PortalUiHelpers.UniqueEmail("owner");
+        var successorEmail = PortalUiHelpers.UniqueEmail("successor");
+        var owner = await seeder.RegisterAsync(ownerEmail, "Anna", "Nová", "company");
+        var company = await seeder.CreateCompanyAsync(owner.AccessToken, "Předání firmy");
+        await seeder.RegisterAsync(successorEmail, "Petr", "Nový", "company");
+        var successor = await seeder.AddCompanyMemberAsync(owner.AccessToken, company.Company.Id, successorEmail);
+
+        await using var context = await fixture.CreateContextAsync();
+        var page = await context.NewPageAsync();
+        await PortalUiHelpers.LoginViaUiAsync(page, ownerEmail, PortalUiHelpers.StrongPassword);
+        await page.FillAsync("#deactivate-password", PortalUiHelpers.StrongPassword);
+        await page.GetByLabel("Rozumím, že deaktivací účtu ztratím přístup k tomuto účtu.").CheckAsync();
+        var submit = page.GetByRole(AriaRole.Button, new() { Name = "Deaktivovat účet" });
+        var select = page.GetByLabel("Nový vlastník firmy Předání firmy");
+        await Expect(select).ToBeVisibleAsync();
+        await Expect(submit).ToBeDisabledAsync();
+        await select.SelectOptionAsync(successor.Id.ToString());
+        await submit.ClickAsync();
+        await page.WaitForURLAsync(new Regex("/login$"));
+        await PortalUiHelpers.LoginViaUiAsync(page, successorEmail, PortalUiHelpers.StrongPassword);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Profil firmy" }).ClickAsync();
+        await Expect(page.Locator("tbody tr", new() { HasTextString = "Předání firmy" })).ToContainTextAsync("owner");
+    }
+
+    [Fact]
     public async Task AccountLifecycle_UpdateInfoChangePasswordAndDeactivate()
     {
         var email = PortalUiHelpers.UniqueEmail("account");

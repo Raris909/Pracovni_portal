@@ -148,22 +148,95 @@ public sealed class UserRepository(NpgsqlDataSource database) : IUserRepository
         return await update.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
-    public async Task<bool> DeactivateUserAsync(
+    public async Task<DeactivateAccountStatus> DeactivateUserAsync(
         Guid userId,
+        string expectedPasswordHash,
+        IReadOnlyDictionary<Guid, Guid> ownershipTransfers,
         CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
+        // Match company management's lock order. Two departing co-owners must not
+        // both count the other as the remaining owner, even across multiple firms.
+        await using var companies = new NpgsqlCommand("""
+            SELECT c.id FROM portal.companies c
+            JOIN portal.company_members m ON m.company_id = c.id
+            WHERE m.user_id = $1 AND m.is_active
+            ORDER BY c.id FOR UPDATE OF c
+            """, connection, transaction);
+        companies.Parameters.AddWithValue(userId);
+        var lockedCompanies = new HashSet<Guid>();
+        await using (var reader = await companies.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+                lockedCompanies.Add(reader.GetGuid(0));
+        }
+
+        // Creating a company or joining a team also locks this user. Check ownership
+        // in a fresh statement after the lock so concurrent additions are visible.
         await using var userCommand = new NpgsqlCommand("""
-            UPDATE portal.users
-            SET is_active = false
-            WHERE id = $1 AND is_active
+            SELECT password_hash FROM portal.users WHERE id = $1 AND is_active FOR UPDATE
             """, connection, transaction);
         userCommand.Parameters.AddWithValue(userId);
+        var hash = (string?)await userCommand.ExecuteScalarAsync(cancellationToken);
+        if (hash is null)
+            return DeactivateAccountStatus.UserNotFound;
+        if (hash != expectedPasswordHash)
+            return DeactivateAccountStatus.InvalidCurrentPassword;
 
-        if (await userCommand.ExecuteNonQueryAsync(cancellationToken) == 0)
-            return false;
+        await using var required = new NpgsqlCommand("""
+            SELECT m.company_id, m.role = 'owner' AND NOT EXISTS (
+                  SELECT 1 FROM portal.company_members other
+                  JOIN portal.users u ON u.id = other.user_id
+                  JOIN portal.roles r ON r.id = u.role_id
+                  WHERE other.company_id = m.company_id AND other.user_id <> $1
+                    AND other.role = 'owner' AND other.is_active AND u.is_active AND r.name = 'company')
+            FROM portal.company_members m
+            WHERE m.user_id = $1 AND m.is_active
+            ORDER BY m.company_id
+            """, connection, transaction);
+        required.Parameters.AddWithValue(userId);
+        var companyIds = new List<Guid>();
+        await using (var reader = await required.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var companyId = reader.GetGuid(0);
+                if (!lockedCompanies.Contains(companyId))
+                    return DeactivateAccountStatus.OwnershipTransferRequired;
+                if (reader.GetBoolean(1))
+                    companyIds.Add(companyId);
+            }
+        }
+
+        if (companyIds.Count != ownershipTransfers.Count)
+            return DeactivateAccountStatus.OwnershipTransferRequired;
+
+        foreach (var companyId in companyIds)
+        {
+            if (!ownershipTransfers.TryGetValue(companyId, out var memberId))
+                return DeactivateAccountStatus.OwnershipTransferRequired;
+
+            await using var promote = new NpgsqlCommand("""
+                UPDATE portal.company_members m SET role = 'owner'
+                FROM portal.users u JOIN portal.roles r ON r.id = u.role_id
+                WHERE m.company_id = $1 AND m.id = $2 AND m.user_id <> $3
+                  AND m.is_active AND m.role IN ('admin', 'recruiter')
+                  AND u.id = m.user_id AND u.is_active AND r.name = 'company'
+                """, connection, transaction);
+            promote.Parameters.AddWithValue(companyId);
+            promote.Parameters.AddWithValue(memberId);
+            promote.Parameters.AddWithValue(userId);
+            if (await promote.ExecuteNonQueryAsync(cancellationToken) != 1)
+                return DeactivateAccountStatus.OwnershipTransferRequired;
+        }
+
+        await using var deactivate = new NpgsqlCommand("""
+            UPDATE portal.users SET is_active = false WHERE id = $1
+            """, connection, transaction);
+        deactivate.Parameters.AddWithValue(userId);
+        await deactivate.ExecuteNonQueryAsync(cancellationToken);
 
         await using var memberCommand = new NpgsqlCommand("""
             UPDATE portal.company_members
@@ -174,7 +247,7 @@ public sealed class UserRepository(NpgsqlDataSource database) : IUserRepository
         await memberCommand.ExecuteNonQueryAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
-        return true;
+        return DeactivateAccountStatus.Success;
     }
 
     private static UserResponse ReadUser(NpgsqlDataReader reader) =>

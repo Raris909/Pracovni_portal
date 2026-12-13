@@ -133,7 +133,7 @@ public sealed class CandidateCvReviewsControllerTests
         public Task<CandidateDocumentRecord?> GetDocumentByIdAsync(Guid candidateId, Guid documentId, CancellationToken cancellationToken = default) =>
             Task.FromResult(record);
 
-        public Task<IReadOnlyList<CandidateDocumentResponse>> GetCandidateDocumentsAsync(Guid candidateId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<CandidateDocumentResponse>> GetCandidateDocumentsAsync(Guid candidateId, PageQuery page, bool currentFirst, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
 
         public Task<CandidateDocumentRecord> InsertDocumentAsync(Guid candidateId, string kind, string originalFilename, string storageKey, string mimeType, long sizeBytes, string sha256, bool setAsCurrentCv, CancellationToken cancellationToken = default) =>
@@ -208,7 +208,7 @@ public sealed class CandidateCvReviewsControllerTests
         public Task<CandidateCvReviewResponse?> GetCandidateReviewByIdAsync(Guid reviewId, Guid candidateId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_stored is not null && _stored.Id == reviewId && _stored.CandidateId == candidateId ? _stored : null);
 
-        public Task<IReadOnlyList<CandidateCvReviewSummaryResponse>> GetCandidateReviewsAsync(Guid candidateId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<CandidateCvReviewSummaryResponse>> GetCandidateReviewsAsync(Guid candidateId, PageQuery page, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CandidateCvReviewSummaryResponse>>(_stored is not null
                 ? [new CandidateCvReviewSummaryResponse(_stored.Id, _stored.DocumentId, _stored.Status, _stored.Score, _stored.CreatedAt, _stored.CompletedAt)]
                 : []);
@@ -228,7 +228,7 @@ public sealed class CandidateCvReviewsControllerTests
         public Task<ApplicationCvReviewResponse?> GetApplicationReviewByIdAsync(Guid companyId, Guid applicationId, Guid reviewId, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
 
-        public Task<IReadOnlyList<ApplicationCvReviewSummaryResponse>> GetApplicationReviewsAsync(Guid companyId, Guid applicationId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<ApplicationCvReviewSummaryResponse>> GetApplicationReviewsAsync(Guid companyId, Guid applicationId, PageQuery page, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
     }
 }

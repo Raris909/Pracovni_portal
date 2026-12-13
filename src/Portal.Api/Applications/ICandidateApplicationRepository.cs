@@ -6,6 +6,8 @@ public interface ICandidateApplicationRepository
 {
     Task<IReadOnlyList<CandidateApplicationSummaryResponse>> GetCandidateApplicationsAsync(
         Guid candidateId,
+        PageQuery page,
+        Guid? jobOfferId = null,
         string? statusFilter = null,
         CancellationToken cancellationToken = default);
 

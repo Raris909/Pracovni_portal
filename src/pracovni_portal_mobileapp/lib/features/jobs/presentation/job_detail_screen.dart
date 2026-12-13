@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/page_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,8 +21,7 @@ class JobDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final jobAsync = ref.watch(jobDetailProvider(jobId));
-    final applications = ref.watch(myApplicationsProvider).valueOrNull;
-    final existing = applications?.where((a) => a.jobOfferId == jobId).firstOrNull;
+    final existing = ref.watch(jobApplicationProvider(jobId)).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Detail pozice')),
@@ -140,6 +140,7 @@ class _ApplySheet extends ConsumerStatefulWidget {
 class _ApplySheetState extends ConsumerState<_ApplySheet> {
   final _message = TextEditingController();
   final Set<String> _selected = {};
+  int _documentOffset = 0;
   bool _selectionInitialised = false;
   bool _busy = false;
   String? _error;
@@ -151,7 +152,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
   }
 
   Future<void> _submit() async {
-    final cvs = (ref.read(documentsProvider).valueOrNull ?? const <CandidateDocument>[])
+    final cvs = (ref.read(documentsProvider(0)).valueOrNull?.items ?? const <CandidateDocument>[])
         .where((d) => d.isCv)
         .toList();
     if (cvs.isEmpty || (_selected.isEmpty && !cvs.any((d) => d.isCurrentCv))) {
@@ -170,6 +171,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
           );
       ref
         ..invalidate(myApplicationsProvider)
+        ..invalidate(jobApplicationProvider(widget.job.id))
         ..invalidate(conversationsProvider);
       if (!mounted) return;
       Navigator.pop(context);
@@ -183,7 +185,10 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             404 => 'Nabídka už není otevřená pro přihlášky.',
             _ => e.message,
           });
-      if (e.isConflict) ref.invalidate(myApplicationsProvider);
+      if (e.isConflict) {
+        ref.invalidate(myApplicationsProvider);
+        ref.invalidate(jobApplicationProvider(widget.job.id));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -192,17 +197,18 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final docs = ref.watch(documentsProvider);
+    final firstPage = ref.watch(documentsProvider(0));
+    final docs = ref.watch(documentsProvider(_documentOffset));
 
     // Pre-select the current CV once documents are loaded.
-    docs.whenData((list) {
+    firstPage.whenData((page) {
       if (!_selectionInitialised) {
         _selectionInitialised = true;
-        _selected.addAll(list.where((d) => d.isCurrentCv).map((d) => d.id));
+        _selected.addAll(page.items.where((d) => d.isCurrentCv).map((d) => d.id));
       }
     });
 
-    final cvList = (docs.valueOrNull ?? const <CandidateDocument>[]).where((d) => d.isCv).toList();
+    final cvList = (firstPage.valueOrNull?.items ?? const <CandidateDocument>[]).where((d) => d.isCv).toList();
     final canApply = cvList.isNotEmpty && (_selected.isNotEmpty || cvList.any((d) => d.isCurrentCv));
 
     return Padding(
@@ -231,13 +237,13 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
               loading: () => const Padding(
                   padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
               error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(documentsProvider)),
-              data: (list) => cvList.isEmpty
+              data: (page) => cvList.isEmpty
                   ? _NoCvNotice(onUpload: () {
                       Navigator.pop(context);
                       widget.parentContext.go('/profile/cv');
                     })
                   : Column(children: [
-                      for (final d in list)
+                      for (final d in page.items)
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           value: _selected.contains(d.id),
@@ -247,6 +253,10 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
                           subtitle: Text(
                               '${d.isCurrentCv ? 'Aktuální CV • ' : ''}${formatDate(d.createdAt)}'),
                         ),
+                      if (_documentOffset > 0 || page.hasNext)
+                        Text('Vybrané dokumenty: ${_selected.length}'),
+                      PageControls(offset: _documentOffset, hasNext: page.hasNext,
+                          onChanged: (value) => setState(() => _documentOffset = value)),
                     ]),
             ),
             const SizedBox(height: 4),

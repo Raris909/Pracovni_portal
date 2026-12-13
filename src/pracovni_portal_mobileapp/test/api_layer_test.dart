@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pracovni_portal_mobileapp/core/network/api_client.dart';
 import 'package:pracovni_portal_mobileapp/core/storage/token_storage.dart';
 import 'package:pracovni_portal_mobileapp/features/applications/data/application_repository.dart';
+import 'package:pracovni_portal_mobileapp/features/applications/domain/application_model.dart';
 import 'package:pracovni_portal_mobileapp/features/auth/domain/user_model.dart';
 import 'package:pracovni_portal_mobileapp/features/auth/presentation/auth_controller.dart';
 import 'package:pracovni_portal_mobileapp/features/chat/data/chat_repository.dart';
@@ -84,6 +85,23 @@ const _documentJson = {
 };
 
 void main() {
+  test('requests the next page and applies filters on the server', () async {
+    final adapter = _FakeAdapter((_) => _json([]));
+    final dio = _dioWith(adapter);
+    final applications = ApplicationRepository(dio);
+    final profile = ProfileRepository(dio);
+    await applications.getMyApplications(offset: 20, status: ApplicationStatus.inProgress);
+    await applications.getMyApplications(jobOfferId: 'j1');
+    await profile.getDocuments(offset: 40);
+    await profile.getReviews(offset: 20);
+    expect(adapter.requests.map((r) => r.queryParameters), [
+      {'offset': 20, 'limit': 21, 'status': 'in_progress'},
+      {'offset': 0, 'limit': 1, 'jobOfferId': 'j1'},
+      {'offset': 40, 'limit': 21, 'currentFirst': true},
+      {'offset': 20, 'limit': 21},
+    ]);
+  });
+
   group('Jobs API', () {
     test('sends search, filter, sort and paging as query parameters', () async {
       final adapter = _FakeAdapter((_) => _json([

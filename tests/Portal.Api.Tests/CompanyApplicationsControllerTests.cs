@@ -114,7 +114,7 @@ public sealed class CompanyApplicationsControllerTests
         };
 
         _appRepoMock
-            .Setup(r => r.GetCompanyApplicationsAsync(_companyId, null, null, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetCompanyApplicationsAsync(_companyId, It.IsAny<PageQuery>(), null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(expected);
 
         var controller = CreateController();

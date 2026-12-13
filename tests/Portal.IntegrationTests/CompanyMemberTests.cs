@@ -215,8 +215,10 @@ public sealed class CompanyMemberTests(ApiFixture fixture) : IClassFixture<ApiFi
         Assert.Single((await owner.GetFromJsonAsync<CompanyMemberResponse[]>(path))!);
     }
 
-    [Fact]
-    public async Task RemovalPreservesOfferAndApplicationReferences()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovalPreservesOfferApplicationAndInterviewReferences(bool deactivateAccount)
     {
         using var owner = fixture.CreateClient();
         var company = await RegisterCompanyAsync(owner);
@@ -235,11 +237,139 @@ public sealed class CompanyMemberTests(ApiFixture fixture) : IClassFixture<ApiFi
             VALUES ($1, $2, $3, $4, '{}') RETURNING id
             """, offerId, company.Company.Id, candidate.Id, member.Id);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"{path}/{member.Id}")).StatusCode);
+        var slotId = await fixture.QueryAsync("""
+            WITH stage AS (
+                INSERT INTO portal.recruitment_stages (job_offer_id, name, kind, position)
+                VALUES ($1, 'Interview', 'interview', 1) RETURNING id
+            )
+            INSERT INTO portal.interview_slots (job_offer_id, company_id, stage_id, interviewer_member_id, starts_at, ends_at)
+            SELECT $1, $2, id, $3, now() + interval '1 day', now() + interval '25 hours' FROM stage RETURNING id
+            """, offerId, company.Company.Id, member.Id);
+        var removal = deactivateAccount ? await DeactivateAsync(recruiter) : await owner.DeleteAsync($"{path}/{member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removal.StatusCode);
+        var remaining = Assert.Single((await owner.GetFromJsonAsync<CompanyMemberResponse[]>(path))!);
+        Assert.Equal(CompanyMemberRoles.Owner, remaining.Role);
+        Assert.Equal(member.Id, await fixture.QueryAsync("SELECT interviewer_member_id FROM portal.interview_slots WHERE id = $1", slotId!));
         Assert.Equal(member.Id, await fixture.QueryAsync("SELECT created_by_member_id FROM portal.job_offers WHERE id = $1", offerId));
         Assert.Equal(member.Id, await fixture.QueryAsync("SELECT assigned_member_id FROM portal.applications WHERE id = $1", applicationId!));
         Assert.Equal(false, await fixture.QueryAsync("SELECT is_active FROM portal.company_members WHERE id = $1", member.Id));
     }
+
+    [Fact]
+    public async Task SoleOwnerCannotLeaveWithoutAValidSuccessor()
+    {
+        using var owner = fixture.CreateClient();
+        var company = await RegisterCompanyAsync(owner);
+        var id = company.Company.Id;
+        var path = MembersPath(company);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeactivateAsync(owner)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await DeactivateAsync(owner, new() { [id] = company.Membership.Id })).StatusCode);
+
+        using var admin = fixture.CreateClient();
+        var adminUser = await RegisterAsync(admin);
+        var member = await AddAsync(owner, path, adminUser.Email, CompanyMemberRoles.Admin);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeactivateAsync(owner)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await DeactivateAsync(admin, new() { [id] = member.Id })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"{path}/{member.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await DeactivateAsync(owner, new() { [id] = member.Id })).StatusCode);
+        Assert.Equal(company.Membership, Assert.Single((await owner.GetFromJsonAsync<CompanyMemberResponse[]>(path))!));
+    }
+
+    [Fact]
+    public async Task InactiveOwnerDoesNotCountAndCannotReceiveOwnership()
+    {
+        using var owner = fixture.CreateClient();
+        var company = await RegisterCompanyAsync(owner);
+        using var other = fixture.CreateClient();
+        var member = await AddAsync(owner, MembersPath(company), (await RegisterAsync(other)).Email);
+        await fixture.QueryAsync("UPDATE portal.users SET is_active = false WHERE id = $1", member.UserId);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await DeactivateAsync(owner, new() { [company.Company.Id] = member.Id })).StatusCode);
+        await fixture.QueryAsync("UPDATE portal.company_members SET role = 'owner' WHERE id = $1", member.Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeactivateAsync(owner)).StatusCode);
+        Assert.Single((await owner.GetFromJsonAsync<CompanyMemberResponse[]>(MembersPath(company)))!);
+    }
+
+    [Fact]
+    public async Task TransfersAllCompaniesOrNoneAndPreservesPublishedOffers()
+    {
+        using var owner = fixture.CreateClient();
+        var firms = new[] { await RegisterCompanyAsync(owner), await CreateCompanyAsync(owner) }
+            .OrderBy(c => c.Company.Id).ToArray();
+        using var next = fixture.CreateClient();
+        var email = (await RegisterAsync(next)).Email;
+        var first = await AddAsync(owner, MembersPath(firms[0]), email);
+        var second = await AddAsync(owner, MembersPath(firms[1]), email, CompanyMemberRoles.Admin);
+        var jobId = await fixture.QueryAsync("""
+            INSERT INTO portal.job_offers (company_id, created_by_member_id, title, description, work_mode,
+                employment_type, status, published_at)
+            VALUES ($1, $2, 'Test', 'Description', 'remote', 'full_time', 'published', now()) RETURNING id
+            """, first.CompanyId, firms[0].Membership.Id);
+
+        var transfers = new Dictionary<Guid, Guid> { [first.CompanyId] = first.Id };
+        Assert.Equal(HttpStatusCode.Conflict, (await DeactivateAsync(owner, transfers)).StatusCode);
+        transfers[second.CompanyId] = first.Id;
+        Assert.Equal(HttpStatusCode.Conflict, (await DeactivateAsync(owner, transfers)).StatusCode);
+        Assert.Equal("recruiter", await fixture.QueryAsync("SELECT role FROM portal.company_members WHERE id = $1", first.Id));
+        Assert.Equal(2, (await owner.GetFromJsonAsync<CompanyMembershipResponse[]>("/api/companies"))!.Length);
+
+        transfers[second.CompanyId] = second.Id;
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeactivateAsync(owner, transfers, "Incorrect-123!")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeactivateAsync(owner, transfers)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await owner.GetAsync("/api/account")).StatusCode);
+        foreach (var firm in firms)
+        {
+            var successor = Assert.Single((await next.GetFromJsonAsync<CompanyMemberResponse[]>(MembersPath(firm)))!);
+            Assert.Equal(CompanyMemberRoles.Owner, successor.Role);
+            Assert.Equal(email, successor.Email);
+        }
+        Assert.Equal("published", await fixture.QueryAsync("SELECT status FROM portal.job_offers WHERE id = $1", jobId!));
+    }
+
+    [Fact]
+    public async Task ConcurrentOwnersCannotBothDeactivate()
+    {
+        using var owner = fixture.CreateClient();
+        var company = await RegisterCompanyAsync(owner);
+        using var other = fixture.CreateClient();
+        var member = await AddAsync(owner, MembersPath(company), (await RegisterAsync(other)).Email);
+        await fixture.QueryAsync("UPDATE portal.company_members SET role = 'owner' WHERE id = $1", member.Id);
+
+        var responses = await Task.WhenAll(DeactivateAsync(owner), DeactivateAsync(other));
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+        var remaining = responses[0].StatusCode == HttpStatusCode.Conflict ? owner : other;
+        Assert.Equal(CompanyMemberRoles.Owner,
+            Assert.Single((await remaining.GetFromJsonAsync<CompanyMemberResponse[]>(MembersPath(company)))!).Role);
+    }
+
+    [Fact]
+    public async Task SimultaneousTransferAndSuccessorDeactivationLeaveOneActiveOwner()
+    {
+        using var owner = fixture.CreateClient();
+        var company = await RegisterCompanyAsync(owner);
+        using var successor = fixture.CreateClient();
+        var member = await AddAsync(owner, MembersPath(company), (await RegisterAsync(successor)).Email);
+
+        var responses = await Task.WhenAll(
+            DeactivateAsync(owner, new() { [company.Company.Id] = member.Id }), DeactivateAsync(successor));
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+        var remaining = responses[0].StatusCode == HttpStatusCode.Conflict ? owner : successor;
+        Assert.Equal(CompanyMemberRoles.Owner,
+            Assert.Single((await remaining.GetFromJsonAsync<CompanyMemberResponse[]>(MembersPath(company)))!).Role);
+    }
+
+    private static Task<HttpResponseMessage> DeactivateAsync(HttpClient client,
+        Dictionary<Guid, Guid>? transfers = null, string password = "Valid-password-123") =>
+        client.PostAsJsonAsync("/api/account/deactivate", new DeactivateAccountRequest
+        {
+            CurrentPassword = password,
+            OwnershipTransfers = transfers ?? []
+        });
 
     private static string MembersPath(CompanyMembershipResponse company) => $"/api/companies/{company.Company.Id}/members";
 

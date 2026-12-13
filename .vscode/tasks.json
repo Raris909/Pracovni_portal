@@ -192,6 +192,10 @@
             "command": "docker",
             "args": [
                 "compose",
+                "-f",
+                "compose.yaml",
+                "-f",
+                "compose.dev.yaml",
                 "up",
                 "--build",
                 "-d",
@@ -205,6 +209,10 @@
             "command": "docker",
             "args": [
                 "compose",
+                "-f",
+                "compose.yaml",
+                "-f",
+                "compose.dev.yaml",
                 "down"
             ],
             "problemMatcher": []
@@ -215,6 +223,10 @@
             "command": "docker",
             "args": [
                 "compose",
+                "-f",
+                "compose.yaml",
+                "-f",
+                "compose.dev.yaml",
                 "logs",
                 "--follow",
                 "--tail",
