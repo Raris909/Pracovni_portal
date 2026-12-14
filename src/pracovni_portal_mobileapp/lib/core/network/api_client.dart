@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../config/app_config.dart';
 import '../storage/token_storage.dart';
+import 'dart:ui';
 
 /// Error with a user-presentable (Czech) message.
 class ApiException implements Exception {
@@ -92,11 +93,18 @@ final dioProvider = Provider<Dio>((ref) {
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 30),
     sendTimeout: const Duration(seconds: 30),
-    headers: {'Accept': 'application/json'},
+    headers: {
+      'Accept': 'application/json',
+      'Accept-Language': 'cs-CZ',
+    },
   ));
 
   dio.interceptors.add(InterceptorsWrapper(
     onRequest: (options, handler) async {
+      final localeTag = PlatformDispatcher.instance.locale.toLanguageTag();
+      options.headers['Accept-Language'] =
+          localeTag.isNotEmpty ? localeTag : 'cs-CZ';
+
       final session = await ref.read(tokenStorageProvider).read();
       if (session != null) {
         options.headers['Authorization'] = 'Bearer ${session.accessToken}';
