@@ -1,0 +1,220 @@
+@using Portal.Contracts.Notifications
+@implements IDisposable
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject Portal.Web.Services.NotificationState Inbox
+
+@if (!Preview)
+{
+    <div class="actions notification-actions">
+        <div role="group" aria-label="Filtr oznámení">
+            <button class="btn-secondary" aria-pressed="@(!unreadOnly ? "true" : "false")" disabled="@busy"
+                    @onclick="() => LoadAsync(0, false)">Všechna</button>
+            <button class="btn-secondary" aria-pressed="@(unreadOnly ? "true" : "false")" disabled="@busy"
+                    @onclick="() => LoadAsync(0, true)">Nepřečtená</button>
+        </div>
+        <button class="btn-secondary" disabled="@busy" @onclick="() => LoadAsync(0, unreadOnly)">
+            <PortalIcon Name="refresh" /> Obnovit
+        </button>
+        <button class="btn-secondary" disabled="@(busy || items.Count == 0)" @onclick="() => ReadAsync(null)">
+            Označit vše jako přečtené
+        </button>
+    </div>
+}
+<div class="notification-list @(Preview ? "preview" : "inbox")" aria-busy="@(busy ? "true" : "false")">
+    @if (error)
+    {
+        <div role="alert">
+            Oznámení se nepodařilo aktualizovat.
+            <button class="btn-secondary" @onclick="() => LoadAsync(offset, unreadOnly)">Načíst znovu</button>
+        </div>
+    }
+    else if (items.Count == 0)
+    {
+        <div role="status">@(busy ? "Načítám oznámení…" : unreadOnly ? "Všechna oznámení jsou přečtená." : "Zatím nemáte žádná oznámení.")</div>
+    }
+    @foreach (var item in items)
+    {
+        var local = item.CreatedAt.ToLocalTime();
+        <div class="notice @(item.IsRead ? "" : "unread")" @key="item.Id">
+            <button type="button" class="detail" disabled="@busy" @onclick="() => ReadAsync(item, true)">
+                <strong>@item.Title</strong>
+                <span>@item.Context</span>
+                <small>
+                    @if (!item.IsRead) { <b>Nepřečtené · </b> }
+                    <time datetime="@local.ToString("O")">@FormatTime(local)</time>
+                </small>
+            </button>
+            @if (!item.IsRead)
+            {
+                <button type="button" class="mark" title="Označit jako přečtené"
+                        aria-label="@($"Označit jako přečtené – {item.Title}, {item.Context}")"
+                        disabled="@busy" @onclick="() => ReadAsync(item)">
+                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/></svg>
+                </button>
+            }
+        </div>
+    }
+</div>
+@if (!Preview && (offset > 0 || hasNext))
+{
+    <div class="actions notification-actions">
+        <button class="btn-secondary" disabled="@(busy || offset == 0)" @onclick="() => LoadAsync(offset - Size, unreadOnly)">Novější</button>
+        <span>Strana @(offset / Size + 1)</span>
+        <button class="btn-secondary" disabled="@(busy || !hasNext)" @onclick="() => LoadAsync(offset + Size, unreadOnly)">Starší</button>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Preview { get; set; }
+    private const int Size = 20;
+    private List<NotificationResponse> items = [];
+    private int offset, revision;
+    private bool syncPending, syncing;
+    private bool busy, error, hasNext, unreadOnly, disposed;
+
+    protected override Task OnInitializedAsync()
+    {
+        Inbox.Read += OnRead;
+        Inbox.RemoteChanged += OnRemoteChanged;
+        return LoadAsync(0, false);
+    }
+
+    private static string FormatTime(DateTimeOffset local)
+    {
+        var date = (DateTime.Today - local.Date).Days switch
+        {
+            0 => "Dnes",
+            1 => "Včera",
+            _ => local.ToString("d. M. yyyy")
+        };
+        return $"{date} v {local:H:mm}";
+    }
+
+    private Task LoadAsync(int start, bool unread) => RunAsync(async () =>
+    {
+        await FetchAsync(start, unread);
+        Inbox.Refresh();
+    });
+
+    private async Task FetchAsync(int start, bool unread)
+    {
+        var request = revision;
+        var limit = Preview ? 5 : Size + 1;
+        var page = await Http.GetFromJsonAsync<List<NotificationResponse>>(
+            $"api/notifications?offset={start}&limit={limit}&unreadOnly={unread}") ?? [];
+        if (disposed || request != revision) return;
+        if (start > 0 && page.Count == 0)
+        {
+            await FetchAsync(0, unread);
+            return;
+        }
+        error = false;
+        items = page.Take(Size).ToList();
+        hasNext = page.Count > Size;
+        offset = start;
+        unreadOnly = unread;
+    }
+
+    private void OnRemoteChanged()
+    {
+        syncPending = true;
+        _ = InvokeAsync(SyncAsync);
+    }
+
+    // Keep controls usable during live updates. A local action supersedes a pending snapshot.
+    private async Task SyncAsync()
+    {
+        if (syncing || busy || disposed) return;
+        syncing = true;
+        try
+        {
+            while (syncPending && !busy && !disposed)
+            {
+                syncPending = false;
+                await FetchAsync(offset, unreadOnly);
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (!disposed && !busy)
+            {
+                error = true;
+                StateHasChanged();
+            }
+        }
+        finally { syncing = false; }
+    }
+
+    private void OnRead(Guid? id)
+    {
+        if (unreadOnly && id is not null)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                var start = items.Count == 1 && !hasNext && items[0].Id == id ? Math.Max(0, offset - Size) : offset;
+                await LoadAsync(start, true);
+                StateHasChanged();
+            });
+            return;
+        }
+        if (unreadOnly)
+        {
+            items.Clear();
+            offset = 0;
+            hasNext = false;
+        }
+        else
+        {
+            items = items.Select(n => id is null || id == n.Id ? n with { IsRead = true } : n).ToList();
+        }
+        StateHasChanged();
+    }
+
+    private Task ReadAsync(NotificationResponse? item, bool navigate = false) => RunAsync(async () =>
+    {
+        if (item is not { IsRead: true })
+        {
+            var path = item is null ? "read-all" : $"{item.Id}/read";
+            using var response = await Http.PutAsync($"api/notifications/{path}", null);
+            response.EnsureSuccessStatusCode();
+            Inbox.MarkRead(item?.Id);
+        }
+        if (disposed || !navigate) return;
+        if (item?.ApplicationId is Guid app)
+            Navigation.NavigateTo(item.CompanyId is Guid company
+                ? $"company/{company}/applications/{app}" : $"applications/{app}");
+        else if (item?.CompanyId is Guid team)
+            Navigation.NavigateTo($"company/{team}/team");
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (syncing) syncPending = true;
+        var request = ++revision;
+        busy = true;
+        error = false;
+        try { await action(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (request == revision) error = true;
+        }
+        finally
+        {
+            if (request == revision)
+            {
+                busy = false;
+                if (syncPending) _ = SyncAsync();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Inbox.Read -= OnRead;
+        Inbox.RemoteChanged -= OnRemoteChanged;
+    }
+}

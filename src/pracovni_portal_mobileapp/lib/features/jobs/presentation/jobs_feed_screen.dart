@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../shared/widgets/company_avatar.dart';
 import '../../../shared/widgets/state_views.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 import '../domain/job_offer_model.dart';
 import 'jobs_feed_controller.dart';
 
@@ -43,6 +44,7 @@ class _JobsFeedScreenState extends ConsumerState<JobsFeedScreen> {
       appBar: AppBar(
         title: const Text('Pracovní nabídky'),
         actions: [
+          const NotificationBell(),
           PopupMenuButton<JobSort>(
             tooltip: 'Řazení',
             icon: const Icon(Icons.sort),
