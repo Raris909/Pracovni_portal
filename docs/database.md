@@ -18,6 +18,7 @@
 | Pohovory | `interview_slots`, `interview_bookings`, `interview_meeting_links` |
 | AI | `candidate_cv_reviews`, `application_cv_reviews` |
 | Chat | `conversations`, `chat_messages` |
+| Oznámení | `notifications`, `notification_preferences`, `scheduled_notifications`, pohledy `visible_notifications` a `interview_reminder_times` |
 
 
 ## Důležitá pravidla

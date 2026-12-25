@@ -61,6 +61,14 @@
 
                 @if (CanCancel(active))
                 {
+                    var remaining = active.StartsAt - DateTimeOffset.UtcNow;
+                    @if (CanBookNewSlot && remaining > TimeSpan.FromMinutes(1))
+                    {
+                        <p class="muted-text">
+                            <PortalIcon Name="bell" />
+                            <a href="notifications/settings">Nastavit připomínky pohovoru</a>
+                        </p>
+                    }
                     <div class="actions">
                         <button type="button" class="btn-danger" disabled="@busy" @onclick="() => CancelBookingAsync(active.Id)">
                             @(busy ? "Ruším…" : "Zrušit rezervaci")

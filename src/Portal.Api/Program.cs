@@ -21,6 +21,7 @@ using Portal.Api.Companies;
 using Portal.Api.CvReviews;
 using Portal.Api.Health;
 using Portal.Api.Jobs;
+using Portal.Api.Notifications;
 using Portal.Api.Profiles;
 using Portal.Api.Profiles.Storage;
 using Portal.Api.Recruitment;
@@ -105,6 +106,7 @@ file static class PortalStartupExtensions
         services.AddScoped<IPasswordHasher<UserResponse>, PasswordHasher<UserResponse>>();
         services.AddScoped<TokenService>();
         services.AddScoped<AccessTokenRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<AuthService>();
 
@@ -127,7 +129,7 @@ file static class PortalStartupExtensions
 
         services.AddScoped<IChatRepository, ChatRepository>();
         services.AddScoped<ChatMessageDelivery>();
-        services.AddSingleton<ChatConnections>();
+        services.AddSingleton<SessionConnections>();
 
         return services;
     }
@@ -189,7 +191,8 @@ file static class PortalStartupExtensions
                 {
                     OnMessageReceived = context =>
                     {
-                        if (context.Request.Path.StartsWithSegments("/hubs/chat")
+                        if ((context.Request.Path.StartsWithSegments("/hubs/chat")
+                             || context.Request.Path.StartsWithSegments("/hubs/notifications"))
                             && context.Request.Query.TryGetValue("access_token", out var accessToken))
                         {
                             context.Token = accessToken;
@@ -299,6 +302,8 @@ file static class PortalStartupExtensions
     public static IServiceCollection AddPortalRealtimeAndHealth(this IServiceCollection services)
     {
         services.AddSignalR();
+        services.AddHostedService<NotificationListener>();
+        services.AddHostedService<InterviewReminderService>();
         services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
         return services;
@@ -373,6 +378,7 @@ file static class PortalStartupExtensions
     {
         app.MapControllers();
         app.MapHub<ChatHub>("/hubs/chat", options => options.CloseOnAuthenticationExpiration = true);
+        app.MapHub<NotificationHub>("/hubs/notifications", options => options.CloseOnAuthenticationExpiration = true);
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {

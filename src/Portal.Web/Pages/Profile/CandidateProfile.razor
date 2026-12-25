@@ -35,7 +35,7 @@ else
         <h2>Osobní údaje a dovednosti</h2>
         <p><strong>E-mail:</strong> @profile.Email</p>
 
-        <EditForm Model="profileModel" OnValidSubmit="SaveProfileAsync">
+        <EditForm class="editor-grid" Model="profileModel" OnValidSubmit="SaveProfileAsync">
             <DataAnnotationsValidator />
 
             <div>
@@ -50,12 +50,12 @@ else
 
             <div>
                 <label for="phone">Telefon</label>
-                <InputText @bind-Value="profileModel.Phone" id="phone" />
+                <InputText @bind-Value="profileModel.Phone" id="phone" type="tel" autocomplete="tel" placeholder="+420 123 456 789" />
             </div>
 
             <div>
-                <label for="headline">Profesní titulek (Headline)</label>
-                <InputText @bind-Value="profileModel.Headline" id="headline" placeholder="např. Senior .NET Developer" />
+                <label for="headline">Profesní zaměření</label>
+                <InputText @bind-Value="profileModel.Headline" id="headline" placeholder="Např. vývojář webových aplikací" />
             </div>
 
             <div>
@@ -64,18 +64,20 @@ else
             </div>
 
             <div>
-                <label for="country">Kód země (2 velká písmena, např. CZ)</label>
-                <InputText @bind-Value="countryCodeInput" id="country" placeholder="CZ" />
+                <label for="country">Kód země</label>
+                <InputText @bind-Value="countryCodeInput" id="country" maxlength="2" placeholder="CZ" aria-describedby="country-help" />
+                <p class="field-hint" id="country-help">Použijte dvě velká písmena, např. CZ nebo SK.</p>
             </div>
 
-            <div>
-                <label for="skills">Dovednosti (oddělené čárkou)</label>
-                <InputText @bind-Value="skillsInput" id="skills" placeholder="C#, Blazor, PostgreSQL, Git" />
+            <div class="full-field">
+                <label for="skills">Dovednosti</label>
+                <InputText @bind-Value="skillsInput" id="skills" placeholder="C#, Blazor, PostgreSQL, Git" aria-describedby="skills-help" />
+                <p class="field-hint" id="skills-help">Jednotlivé dovednosti oddělte čárkou.</p>
             </div>
 
-            <div>
-                <label for="summary">O mně / Shrnutí</label>
-                <InputTextArea @bind-Value="profileModel.Summary" id="summary" rows="5" />
+            <div class="full-field">
+                <label for="summary">O mně</label>
+                <InputTextArea @bind-Value="profileModel.Summary" id="summary" placeholder="V čem vynikáte a jakou práci hledáte?" rows="5" />
             </div>
 
             <button type="submit" disabled="@busy">
@@ -115,7 +117,7 @@ else
         }
 
         <h3>@(editingExperienceId.HasValue ? "Upravit zkušenost" : "Přidat pracovní zkušenost")</h3>
-        <EditForm Model="experienceModel" OnValidSubmit="SaveExperienceAsync">
+        <EditForm class="editor-grid" Model="experienceModel" OnValidSubmit="SaveExperienceAsync">
             <DataAnnotationsValidator />
 
             <div>
@@ -134,12 +136,13 @@ else
             </div>
 
             <div>
-                <label for="exp-end">Datum ukončení (nechte prázdné, pokud trvá)</label>
-                <InputDate @bind-Value="experienceModel.EndDate" id="exp-end" />
+                <label for="exp-end">Datum ukončení</label>
+                <InputDate @bind-Value="experienceModel.EndDate" id="exp-end" aria-describedby="exp-end-help" />
+                <p class="field-hint" id="exp-end-help">Pokud tu stále pracujete, nechte pole prázdné.</p>
             </div>
 
-            <div>
-                <label for="exp-desc">Popis náplně práce</label>
+            <div class="full-field">
+                <label for="exp-desc">Náplň práce</label>
                 <InputTextArea @bind-Value="experienceModel.Description" id="exp-desc" rows="4" />
             </div>
 
@@ -192,11 +195,11 @@ else
         }
 
         <h3>@(editingEducationId.HasValue ? "Upravit vzdělání" : "Přidat vzdělání")</h3>
-        <EditForm Model="educationModel" OnValidSubmit="SaveEducationAsync">
+        <EditForm class="editor-grid" Model="educationModel" OnValidSubmit="SaveEducationAsync">
             <DataAnnotationsValidator />
 
-            <div>
-                <label for="edu-school">Škola / Instituce</label>
+            <div class="full-field">
+                <label for="edu-school">Škola</label>
                 <InputText @bind-Value="educationModel.School" id="edu-school" />
             </div>
 
@@ -216,8 +219,9 @@ else
             </div>
 
             <div>
-                <label for="edu-end">Ukončení studia (nechte prázdné, pokud studium trvá)</label>
-                <InputDate @bind-Value="educationModel.EndDate" id="edu-end" />
+                <label for="edu-end">Ukončení studia</label>
+                <InputDate @bind-Value="educationModel.EndDate" id="edu-end" aria-describedby="edu-end-help" />
+                <p class="field-hint" id="edu-end-help">Pokud stále studujete, nechte pole prázdné.</p>
             </div>
 
             <div class="actions">

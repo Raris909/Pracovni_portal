@@ -4,7 +4,7 @@ namespace Portal.Contracts.Profiles;
 
 public sealed class CandidateEducationRequest : IValidatableObject
 {
-    [Required, MaxLength(200)]
+    [Required(ErrorMessage = "Zadejte název školy."), MaxLength(200)]
     public string School { get; set; } = "";
 
     [MaxLength(200)]
@@ -20,10 +20,10 @@ public sealed class CandidateEducationRequest : IValidatableObject
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (StartDate == default)
-            yield return new ValidationResult("A start date is required.", [nameof(StartDate)]);
+            yield return new ValidationResult("Zadejte datum začátku.", [nameof(StartDate)]);
 
         if (EndDate.HasValue && EndDate.Value < StartDate)
-            yield return new ValidationResult("End date must be on or after start date.", [nameof(EndDate)]);
+            yield return new ValidationResult("Datum ukončení nesmí předcházet začátku.", [nameof(EndDate)]);
     }
 }
 

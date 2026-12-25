@@ -24,19 +24,18 @@ public sealed class ValidationThemeAndResponsiveE2ETests(PlaywrightFixture fixtu
         await page.FillAsync("#confirm-password", "jine-heslo");
         await page.GetByRole(AriaRole.Button, new() { Name = "Vytvořit účet" }).ClickAsync();
 
-        var validationSummary = page.Locator(".validation-errors");
-        await Expect(validationSummary).ToContainTextAsync("E-mail musí být v platném formátu");
-        await Expect(validationSummary).ToContainTextAsync("Heslo musí mít 12 až 128 znaků.");
-        await Expect(validationSummary).ToContainTextAsync("Zadaná hesla se neshodují.");
+        await Expect(page.Locator("#email-error")).ToContainTextAsync("E-mail musí být v platném formátu");
+        await Expect(page.Locator("#password-error")).ToContainTextAsync("Heslo musí mít 12 až 128 znaků.");
+        await Expect(page.Locator("#confirm-password-error")).ToContainTextAsync("Zadaná hesla se neshodují.");
 
         await page.FillAsync("#email", existingEmail);
         await page.FillAsync("#password", "jenmalapismena");
         await page.FillAsync("#confirm-password", "jenmalapismena");
         await page.GetByRole(AriaRole.Button, new() { Name = "Vytvořit účet" }).ClickAsync();
 
-        await Expect(validationSummary).ToContainTextAsync("velké písmeno");
-        await Expect(validationSummary).ToContainTextAsync("číslici");
-        await Expect(validationSummary).ToContainTextAsync("speciální znak");
+        await Expect(page.Locator("#password-error")).ToContainTextAsync("velké písmeno");
+        await Expect(page.Locator("#password-error")).ToContainTextAsync("číslici");
+        await Expect(page.Locator("#password-error")).ToContainTextAsync("speciální znak");
 
         await page.FillAsync("#password", PortalUiHelpers.StrongPassword);
         await page.FillAsync("#confirm-password", PortalUiHelpers.StrongPassword);
