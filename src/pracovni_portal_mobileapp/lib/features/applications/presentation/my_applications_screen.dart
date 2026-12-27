@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/application_repository.dart';
 import '../domain/application_model.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 
 Color statusColor(BuildContext context, ApplicationStatus s) => switch (s) {
       ApplicationStatus.accepted => context.statusColors.success,
@@ -53,7 +54,8 @@ class _MyApplicationsScreenState extends ConsumerState<MyApplicationsScreen> {
     final provider = myApplicationsProvider((_offset, _filter));
     final applications = ref.watch(provider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Moje přihlášky')),
+      appBar: AppBar(title: const Text('Moje přihlášky'),
+      actions: const [NotificationBell()],),
       body: Column(
         children: [
           SizedBox(
@@ -139,7 +141,7 @@ class _ApplicationCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.push('/applications/${a.id}'),
+        onTap: () => context.go('/applications/${a.id}'),
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(left: BorderSide(color: statusColor(context, a.status), width: 5)),
