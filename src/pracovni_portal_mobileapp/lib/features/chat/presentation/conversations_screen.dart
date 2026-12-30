@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/company_avatar.dart';
 import '../../../shared/widgets/state_views.dart';
 import '../data/chat_repository.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 
 class ConversationsScreen extends ConsumerWidget {
   const ConversationsScreen({super.key});
@@ -14,7 +15,7 @@ class ConversationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final conversations = ref.watch(conversationsProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Konverzace s HR')),
+      appBar: AppBar(title: const Text('Konverzace s HR'),actions: const [NotificationBell()],),
       body: conversations.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(conversationsProvider)),

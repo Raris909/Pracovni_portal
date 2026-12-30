@@ -3,7 +3,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Portal.Api.Chat;
 using Portal.Contracts.Auth;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -55,14 +54,14 @@ public sealed class AuthController(AuthService authService) : ControllerBase
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(
         [FromServices] AccessTokenRepository tokens,
-        [FromServices] ChatConnections chatConnections)
+        [FromServices] SessionConnections connections)
     {
         var tokenId = Guid.Parse(User.FindFirstValue(JwtRegisteredClaimNames.Jti)!);
         var authentication = await HttpContext.AuthenticateAsync();
         var expiresAt = authentication.Properties!.ExpiresUtc!.Value;
 
         await tokens.RevokeAsync(tokenId, expiresAt + JwtOptions.ClockSkew);
-        chatConnections.Disconnect(tokenId);
+        connections.Disconnect(tokenId);
         return NoContent();
     }
 

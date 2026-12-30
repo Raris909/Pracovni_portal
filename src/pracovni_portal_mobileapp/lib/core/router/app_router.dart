@@ -12,6 +12,7 @@ import '../../features/chat/presentation/chat_room_screen.dart';
 import '../../features/chat/presentation/conversations_screen.dart';
 import '../../features/jobs/presentation/job_detail_screen.dart';
 import '../../features/jobs/presentation/jobs_feed_screen.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/cv_ai_review_screen.dart';
 import '../../features/profile/presentation/cv_manager_screen.dart';
 import '../../features/profile/presentation/profile_edit_screen.dart';
@@ -51,12 +52,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(path: '/register', builder: (context, state) => const RegisterScreen()),
+      GoRoute(path: '/notifications', builder: (context, state) => const NotificationsScreen()),
       // Full-screen chat room above the tab bar.
       GoRoute(
         path: '/conversations/:id',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) =>
             ChatRoomScreen(conversationId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/notifications/applications/:id',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            ApplicationDetailScreen(applicationId: state.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>

@@ -9,6 +9,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../data/profile_repository.dart';
 import '../domain/candidate_profile_model.dart';
 import 'profile_entry_sheets.dart';
+import '../../notifications/presentation/notifications_screen.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -22,6 +23,7 @@ class ProfileScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Můj profil'),
         actions: [
+          const NotificationBell(),
           IconButton(
             tooltip: 'Upravit profil',
             icon: const Icon(Icons.edit_outlined),

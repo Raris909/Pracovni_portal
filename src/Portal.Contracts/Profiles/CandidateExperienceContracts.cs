@@ -4,10 +4,10 @@ namespace Portal.Contracts.Profiles;
 
 public sealed class CandidateExperienceRequest : IValidatableObject
 {
-    [Required, MaxLength(200)]
+    [Required(ErrorMessage = "Doplňte zaměstnavatele."), MaxLength(200)]
     public string Employer { get; set; } = "";
 
-    [Required, MaxLength(200)]
+    [Required(ErrorMessage = "Doplňte pracovní pozici."), MaxLength(200)]
     public string Position { get; set; } = "";
 
     [MaxLength(10000)]
@@ -20,10 +20,10 @@ public sealed class CandidateExperienceRequest : IValidatableObject
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (StartDate == default)
-            yield return new ValidationResult("A start date is required.", [nameof(StartDate)]);
+            yield return new ValidationResult("Zadejte datum začátku.", [nameof(StartDate)]);
 
         if (EndDate.HasValue && EndDate.Value < StartDate)
-            yield return new ValidationResult("End date must be on or after start date.", [nameof(EndDate)]);
+            yield return new ValidationResult("Datum ukončení nesmí předcházet začátku.", [nameof(EndDate)]);
     }
 }
 

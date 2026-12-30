@@ -111,6 +111,7 @@ flowchart TD
 | `DELETE /api/companies/{companyId}/members/{memberId}` | Aktivní `owner` nebo `admin` | Deaktivace HR členství se zachováním vazeb; `204` |
 | `GET /api/jobs?offset=0&limit=20&q=&workMode=&employmentType=&location=&salaryMin=&sort=newest` | Veřejný | Zveřejněné nabídky s neuplynulým nebo neurčeným deadlinem; volitelné fulltextové vyhledávání (`q`), filtry (`workMode`, `employmentType`, `location`, `salaryMin`) a řazení (`newest`, `salary_desc`, `deadline_asc`) |
 | `GET /api/jobs/{jobId}` | Veřejný | Detail dostupné nabídky s údaji firmy; ostatní stavy, uplynulý deadline či neexistující ID `404` |
+| `/hubs/notifications` (SignalR) | JWT | Změny schránky přihlášeného uživatele na všech jeho připojených zařízeních. |
 | `/hubs/chat` (SignalR) | JWT | Živý chat. Při doručení zprávy se kontroluje aktuální přístup příjemců ke konverzaci. |
 | `GET /health/live` | Veřejný | Běh procesu API |
 | `GET /health/ready` | Veřejný | Spojení s DB a přítomnost rolí `candidate` a `company`; při chybě `503` |
@@ -129,7 +130,7 @@ flowchart TD
 - HTTP hlavička: `Authorization: Bearer <accessToken>`.
 - Chráněná API vyžadují aktivní účet. Po deaktivaci účtu server odmítne i dříve vydaný JWT s kódem `401`.
 - Odhlášení odvolá předložený token podle `jti`. Ostatní přihlášení stejného účtu zůstávají platná.
-- SignalR přijímá `access_token` v query pouze pod `/hubs/chat`. Po vypršení tokenu server ukončí spojení.
+- SignalR přijímá `access_token` v query pouze pod `/hubs/chat` a `/hubs/notifications`. Po vypršení tokenu server ukončí spojení.
 - Správu HR týmu provádí `owner` nebo `admin`; členství vlastníka je chráněné proti smazání i změně role.
 - AI analýza CV (`GeminiCvAnalysisClient`): API klíč se posílá v hlavičce `x-goog-api-key` (ne v URL), timeout HTTP klienta je 45 s, extrakce `.docx` blokuje DTD/XXE a omezuje velikost rozbaleného XML (5 MB), systémové instrukce jsou oddělené (`system_instruction`) a interní výjimky se klientovi maskují řízenou hláškou.
 - Rate limiting (`ai-cv-review`): `POST` endpointy AI analýz omezují požadavky na 10 za minutu na uživatele (`429 Too Many Requests` s hlavičkou `Retry-After`).

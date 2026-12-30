@@ -40,6 +40,7 @@
             </portal-theme-switch>
             @if (Session.User is { } user)
             {
+                <NotificationBell @key="user.Id" />
                 <NavLink class="account-link" href="account" title="Můj účet"><PortalIcon Name="person" /><span>@user.FirstName @user.LastName</span><span class="sr-only"> – Můj účet</span></NavLink>
                 <button class="btn-secondary" type="button" disabled="@loggingOut" @onclick="LogoutAsync">Odhlásit se</button>
             }

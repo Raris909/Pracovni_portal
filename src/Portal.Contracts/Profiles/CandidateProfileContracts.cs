@@ -4,10 +4,10 @@ namespace Portal.Contracts.Profiles;
 
 public sealed class UpdateCandidateProfileRequest : IValidatableObject
 {
-    [Required, MaxLength(100)]
+    [Required(ErrorMessage = "Zadejte jméno."), MaxLength(100)]
     public string FirstName { get; set; } = "";
 
-    [Required, MaxLength(100)]
+    [Required(ErrorMessage = "Zadejte příjmení."), MaxLength(100)]
     public string LastName { get; set; } = "";
 
     [MaxLength(30)]
@@ -35,11 +35,11 @@ public sealed class UpdateCandidateProfileRequest : IValidatableObject
         if (Skills is not null)
         {
             if (Skills.Any(skill => string.IsNullOrWhiteSpace(skill) || skill.Length > 100))
-                yield return new ValidationResult("Each skill must be non-empty and at most 100 characters long.",
+                yield return new ValidationResult("Každá dovednost musí mít 1 až 100 znaků.",
                     [nameof(Skills)]);
 
             if (Skills.Select(skill => skill?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Skills.Count)
-                yield return new ValidationResult("Skills must be unique, ignoring case and surrounding whitespace.",
+                yield return new ValidationResult("Každou dovednost zadejte jen jednou.",
                     [nameof(Skills)]);
         }
     }

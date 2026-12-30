@@ -4,19 +4,19 @@ namespace Portal.Contracts.Companies;
 
 public sealed class CreateCompanyRequest
 {
-    [Required, MaxLength(200)]
+    [Required(ErrorMessage = "Zadejte název firmy."), MaxLength(200)]
     public string Name { get; set; } = "";
 
     [MaxLength(50)]
     public string? RegistrationNumber { get; set; }
 
-    [Required, RegularExpression("^[A-Z]{2}$")]
+    [Required(ErrorMessage = "Zadejte kód země."), RegularExpression("^[A-Z]{2}$", ErrorMessage = "Kód země musí mít dvě velká písmena.")]
     public string CountryCode { get; set; } = "";
 
     [MaxLength(10000)]
     public string? Description { get; set; }
 
-    [Url, MaxLength(2048), RegularExpression("^https?://.+")]
+    [Url(ErrorMessage = "Zadejte platnou webovou adresu."), MaxLength(2048), RegularExpression("^https?://.+", ErrorMessage = "Adresu začněte http:// nebo https://.")]
     public string? WebsiteUrl { get; set; }
 
     [MaxLength(500)]

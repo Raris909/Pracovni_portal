@@ -4,37 +4,58 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Registrace</PageTitle>
-<div class="auth-surface">
+<div class="auth-surface registration">
     <span class="auth-symbol"><PortalIcon Name="person" /></span>
     <h1>Registrace</h1>
-    <EditForm Model="model" OnValidSubmit="SubmitAsync">
+    <p class="auth-intro">Vyberte si typ účtu a vyplňte své údaje.</p>
+    <EditForm novalidate OnInvalidSubmit="() => error = null" Model="model" OnValidSubmit="SubmitAsync">
         <DataAnnotationsValidator />
 
-        <label for="first-name">Jméno</label>
-        <InputText id="first-name" autocomplete="given-name" @bind-Value="model.FirstName" />
+        <div class="full-field">
+            <label for="role">Typ účtu</label>
+            <InputSelect id="role" @bind-Value="model.Role">
+                <option value="candidate">Hledám práci</option>
+                <option value="company">Hledám lidi do firmy</option>
+            </InputSelect>
+        </div>
 
-        <label for="last-name">Příjmení</label>
-        <InputText id="last-name" autocomplete="family-name" @bind-Value="model.LastName" />
+        <div>
+            <label for="first-name">Jméno</label>
+            <InputText id="first-name" autocomplete="given-name" maxlength="100" aria-describedby="first-name-error" @bind-Value="model.FirstName" />
+            <div id="first-name-error" aria-live="polite"><ValidationMessage For="() => model.FirstName" /></div>
+        </div>
 
-        <label for="email">E-mail</label>
-        <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" />
+        <div>
+            <label for="last-name">Příjmení</label>
+            <InputText id="last-name" autocomplete="family-name" maxlength="100" aria-describedby="last-name-error" @bind-Value="model.LastName" />
+            <div id="last-name-error" aria-live="polite"><ValidationMessage For="() => model.LastName" /></div>
+        </div>
 
-        <label for="password">Heslo</label>
-        <InputText id="password" type="password" autocomplete="new-password" aria-describedby="password-hint" @bind-Value="model.Password" />
-        <p id="password-hint" class="field-hint">Alespoň 12 znaků, velké a malé písmeno, číslice a speciální znak.</p>
+        <div class="full-field">
+            <label for="email">E-mail</label>
+            <InputText id="email" type="email" autocomplete="username" maxlength="254" placeholder="jmeno@email.cz" aria-describedby="email-error" @bind-Value="model.Email" />
+            <div id="email-error" aria-live="polite"><ValidationMessage For="() => model.Email" /></div>
+        </div>
 
-        <label for="confirm-password">Potvrzení hesla</label>
-        <InputText id="confirm-password" type="password" autocomplete="new-password" @bind-Value="model.ConfirmPassword" />
+        <div class="full-field">
+            <label for="password">Heslo</label>
+            <InputText id="password" type="@PasswordType" autocomplete="new-password" aria-describedby="password-hint password-error" @bind-Value="model.Password" />
+            <p id="password-hint" class="field-hint">Použijte 12 až 128 znaků včetně velkého a malého písmene, číslice a speciálního znaku.</p>
+            <div id="password-error" aria-live="polite"><ValidationMessage For="() => model.Password" /></div>
+        </div>
 
-        <label for="role">Typ účtu</label>
-        <InputSelect id="role" @bind-Value="model.Role">
-            <option value="candidate">Uchazeč o zaměstnání</option>
-            <option value="company">Uživatel firmy</option>
-        </InputSelect>
+        <div class="full-field">
+            <label for="confirm-password">Heslo znovu</label>
+            <InputText id="confirm-password" type="@PasswordType" autocomplete="new-password" aria-describedby="confirm-password-error" @bind-Value="model.ConfirmPassword" />
+            <div id="confirm-password-error" aria-live="polite"><ValidationMessage For="() => model.ConfirmPassword" /></div>
+        </div>
 
-        <button type="submit" disabled="@busy">Vytvořit účet</button>
-
-        <ValidationSummary />
+        <label class="checkbox-item full-field">
+            <input type="checkbox" @bind="showPassword" /> Zobrazit heslo
+        </label>
+        <button type="submit" disabled="@busy">
+            @(busy ? "Vytvářím účet…" : "Vytvořit účet") <PortalIcon Name="arrow" />
+        </button>
     </EditForm>
     @if (error is not null)
     {
@@ -45,6 +66,8 @@
 
 @code {
     private readonly RegisterRequest model = new();
+    private bool showPassword;
+    private string PasswordType => showPassword ? "text" : "password";
     private bool busy;
     private string? error;
 

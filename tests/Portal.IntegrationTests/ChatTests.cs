@@ -18,12 +18,180 @@ using Portal.Contracts.Auth;
 using Portal.Contracts.Chat;
 using Portal.Contracts.Companies;
 using Portal.Contracts.Jobs;
+using Portal.Contracts.Notifications;
 
 namespace Portal.IntegrationTests;
 
 public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
     private const string Password = "Valid-password-123!";
+
+    [Fact]
+    public async Task PreferencesArePrivateAndMutedMessagesDoNotChangeAnExistingGroup()
+    {
+        const string url = "/api/notifications";
+        const string preferences = url + "/preferences";
+        using var anonymous = fixture.CreateClient();
+        using var hr = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(preferences)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsJsonAsync(preferences, new NotificationPreferences())).StatusCode);
+        var ctx = await CreateApplicationConversationAsync(hr, candidate);
+        var path = $"/api/chat/conversations/{ctx.ConversationId}/messages";
+        Assert.Equal(new NotificationPreferences(), await candidate.GetFromJsonAsync<NotificationPreferences>(preferences));
+        (await hr.PostAsJsonAsync(path, new SendChatMessageRequest("První"))).EnsureSuccessStatusCode();
+        var original = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        var muted = new NotificationPreferences(Chat: false, Applications: false);
+        (await candidate.PutAsJsonAsync(preferences, muted)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await candidate.PutAsJsonAsync(preferences, new { chat = true })).StatusCode);
+        Assert.Equal(muted, await candidate.GetFromJsonAsync<NotificationPreferences>(preferences));
+        Assert.Equal(new NotificationPreferences(), await hr.GetFromJsonAsync<NotificationPreferences>(preferences));
+
+        (await hr.PostAsJsonAsync(path, new SendChatMessageRequest("Druhá"))).EnsureSuccessStatusCode();
+        await fixture.QueryAsync("UPDATE portal.applications SET status='in_progress' WHERE id=$1", ctx.ApplicationId);
+        Assert.Equal(original, Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!));
+        Assert.Equal(2, (await candidate.GetFromJsonAsync<ChatMessageResponse[]>(path))!.Length);
+        (await candidate.PutAsJsonAsync(preferences, new NotificationPreferences())).EnsureSuccessStatusCode();
+        (await hr.PostAsJsonAsync(path, new SendChatMessageRequest("Třetí"))).EnsureSuccessStatusCode();
+        Assert.Equal(2, Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!).ChatMessageCount);
+    }
+
+    [Fact]
+    public async Task NotificationHub_SyncsOnlyRecipientsAcrossDevicesAndStopsOnLogout()
+    {
+        using var hr = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        var ctx = await CreateApplicationConversationAsync(hr, candidate);
+        const string path = "/hubs/notifications";
+        await using var first = CreateHubConnection(ctx.CandidateToken, path);
+        await using var second = CreateHubConnection(ctx.CandidateToken, path);
+        await using var sender = CreateHubConnection(ctx.HrToken, path);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        static System.Threading.Channels.Channel<bool> Subscribe(HubConnection connection)
+        {
+            var events = System.Threading.Channels.Channel.CreateUnbounded<bool>();
+            connection.On("NotificationsChanged", () => { events.Writer.TryWrite(true); });
+            return events;
+        }
+
+        var firstEvents = Subscribe(first);
+        var secondEvents = Subscribe(second);
+        var senderEvents = Subscribe(sender);
+        await Task.WhenAll(first.StartAsync(), second.StartAsync(), sender.StartAsync());
+        // The initial event confirms group membership.
+        await firstEvents.Reader.ReadAsync(timeout.Token);
+        await secondEvents.Reader.ReadAsync(timeout.Token);
+        await senderEvents.Reader.ReadAsync(timeout.Token);
+
+        (await hr.PostAsJsonAsync($"/api/chat/conversations/{ctx.ConversationId}/messages",
+            new SendChatMessageRequest("Nová zpráva"))).EnsureSuccessStatusCode();
+        await firstEvents.Reader.ReadAsync(timeout.Token);
+        await secondEvents.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(1, await candidate.GetFromJsonAsync<int>("/api/notifications/unread-count"));
+        // A second message updates the group without changing the badge count.
+        (await hr.PostAsJsonAsync($"/api/chat/conversations/{ctx.ConversationId}/messages",
+            new SendChatMessageRequest("Druhá zpráva"))).EnsureSuccessStatusCode();
+        await firstEvents.Reader.ReadAsync(timeout.Token);
+        await secondEvents.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(1, await candidate.GetFromJsonAsync<int>("/api/notifications/unread-count"));
+        (await candidate.PutAsync("/api/notifications/read-all", null)).EnsureSuccessStatusCode();
+        await firstEvents.Reader.ReadAsync(timeout.Token);
+        await secondEvents.Reader.ReadAsync(timeout.Token);
+        Assert.Equal(0, await candidate.GetFromJsonAsync<int>("/api/notifications/unread-count"));
+        Assert.False(senderEvents.Reader.TryRead(out _));
+
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.Closed += _ => { closed.TrySetResult(); return Task.CompletedTask; };
+        (await candidate.PostAsync("/api/auth/logout", null)).EnsureSuccessStatusCode();
+        await closed.Task.WaitAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task ChatNotificationsGroupPerRecipientAndResetAfterReading()
+    {
+        using var hr = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        var ctx = await CreateApplicationConversationAsync(hr, candidate);
+        const string url = "/api/notifications";
+        var path = $"/api/chat/conversations/{ctx.ConversationId}/messages";
+        async Task SendAsync(HttpClient client)
+        {
+            using var response = await client.PostAsJsonAsync(path, new SendChatMessageRequest("Obsah zprávy"));
+            response.EnsureSuccessStatusCode();
+        }
+
+        await SendAsync(hr);
+        var first = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal(1, first.ChatMessageCount);
+        await SendAsync(hr);
+        var pair = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal("2 nové zprávy v chatu", pair.Title);
+        Assert.Equal(first.Id, pair.Id);
+        Assert.True(pair.CreatedAt > first.CreatedAt);
+
+        await Task.WhenAll(SendAsync(hr), SendAsync(hr), SendAsync(hr));
+        var group = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>($"{url}?unreadOnly=true"))!);
+        Assert.Equal(5, group.ChatMessageCount);
+        Assert.Equal("5 nových zpráv v chatu", group.Title);
+        Assert.Equal(ctx.ConversationId, group.ConversationId);
+        Assert.DoesNotContain("Obsah zprávy", group.Context);
+        Assert.Equal(1, await candidate.GetFromJsonAsync<int>($"{url}/unread-count"));
+
+        await SendAsync(candidate);
+        await SendAsync(candidate);
+        var hrItems = (await hr.GetFromJsonAsync<NotificationResponse[]>(url))!;
+        Assert.Equal(2, hrItems.Length);
+        Assert.Equal(2, hrItems[0].ChatMessageCount);
+        Assert.Null(hrItems[1].ChatMessageCount);
+        Assert.Equal("Nová přihláška", hrItems[1].Title);
+        (await candidate.PutAsync($"{url}/{group.Id}/read", null)).EnsureSuccessStatusCode();
+        Assert.Equal(0, await candidate.GetFromJsonAsync<int>($"{url}/unread-count"));
+        Assert.Equal(2, await hr.GetFromJsonAsync<int>($"{url}/unread-count"));
+        Assert.Equal("5 zpráv v chatu", Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!).Title);
+
+        await SendAsync(hr);
+        var next = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal(first.Id, next.Id);
+        Assert.Equal(1, next.ChatMessageCount);
+        Assert.False(next.IsRead);
+        (await candidate.PutAsync($"{url}/read-all", null)).EnsureSuccessStatusCode();
+        await SendAsync(hr);
+        Assert.Equal(1, Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!).ChatMessageCount);
+    }
+
+    [Fact]
+    public async Task NotificationsArePrivateAndReadStatePersists()
+    {
+        using var hr = fixture.CreateClient();
+        using var candidate = fixture.CreateClient();
+        using var anonymous = fixture.CreateClient();
+        var ctx = await CreateApplicationConversationAsync(hr, candidate);
+        const string url = "/api/notifications";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url)).StatusCode);
+        var item = Assert.Single((await hr.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal(ctx.ApplicationId, item.ApplicationId);
+        Assert.False(item.IsRead);
+        Assert.Equal(HttpStatusCode.NotFound, (await candidate.PutAsync($"{url}/{item.Id}/read", null)).StatusCode);
+        Assert.Equal(1, await hr.GetFromJsonAsync<int>($"{url}/unread-count"));
+        Assert.Equal(HttpStatusCode.NoContent, (await hr.PutAsync($"{url}/{item.Id}/read", null)).StatusCode);
+        Assert.True(Assert.Single((await hr.GetFromJsonAsync<NotificationResponse[]>(url))!).IsRead);
+        Assert.Empty((await hr.GetFromJsonAsync<NotificationResponse[]>($"{url}?unreadOnly=true"))!);
+
+        (await hr.PostAsJsonAsync($"/api/chat/conversations/{ctx.ConversationId}/messages",
+            new SendChatMessageRequest("Dobrý den"))).EnsureSuccessStatusCode();
+        Assert.Equal(0, await hr.GetFromJsonAsync<int>($"{url}/unread-count"));
+        var message = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal(ctx.ConversationId, message.ConversationId);
+        Assert.Equal(HttpStatusCode.NoContent, (await candidate.PutAsync($"{url}/read-all", null)).StatusCode);
+        Assert.Equal(0, await candidate.GetFromJsonAsync<int>($"{url}/unread-count"));
+
+        await fixture.QueryAsync("UPDATE portal.job_offers SET status='closed' WHERE company_id=$1", ctx.CompanyId);
+        var latest = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>($"{url}?limit=1"))!);
+        Assert.Equal("Firma ukončila příjem přihlášek", latest.Title);
+        Assert.Equal(ctx.ApplicationId, latest.ApplicationId);
+        Assert.Equal(latest.Id, Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>($"{url}?unreadOnly=true"))!).Id);
+    }
 
     [Fact]
     public async Task CandidateAndHrCanExchangeMessagesViaRestAndReadHistory()
@@ -330,9 +498,9 @@ public sealed class ChatTests(ApiFixture fixture) : IClassFixture<ApiFixture>
         Assert.Equal(HubConnectionState.Disconnected, hub.State);
     }
 
-    private HubConnection CreateHubConnection(string accessToken) =>
+    private HubConnection CreateHubConnection(string accessToken, string path = "/hubs/chat") =>
         new HubConnectionBuilder()
-            .WithUrl(new Uri(fixture.Server.BaseAddress, "/hubs/chat"), options =>
+            .WithUrl(new Uri(fixture.Server.BaseAddress, path), options =>
             {
                 options.Transports = HttpTransportType.WebSockets;
                 options.SkipNegotiation = true;

@@ -1,0 +1,118 @@
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.SignalR.Client
+@inject Portal.Web.Services.AuthSession Session
+@inject ILogger<NotificationBell> Logger
+@inject HttpClient Http
+@inject Portal.Web.Services.NotificationState Inbox
+@inject NavigationManager Navigation
+
+<div class="bell-container">
+    <button type="button" class="account-link notification-bell" title="Oznámení"
+            aria-label="@($"Oznámení, nepřečtených {count}")" aria-expanded="@(open ? "true" : "false")"
+            aria-controls="notification-preview" @onclick="() => open = !open">
+        <PortalIcon Name="bell" />
+        @if (count > 0)
+        {
+            <strong>@(count > 99 ? "99+" : count.ToString())</strong>
+        }
+    </button>
+    @if (open)
+    {
+        <portal-notifications id="notification-preview" role="region" aria-label="Poslední oznámení">
+            <div class="heading">
+                <b>Oznámení</b>
+                <span role="status">@(count == 0 ? "Vše přečteno" : $"Nepřečtených ({count})")</span>
+                <a class="settings" href="notifications/settings" title="Nastavení oznámení" aria-label="Nastavení oznámení" @onclick="Close"><PortalIcon Name="filter" /></a>
+            </div>
+            <NotificationList Preview="true" />
+            <a class="all" href="notifications" @onclick="Close">Všechna oznámení <PortalIcon Name="arrow" /></a>
+        </portal-notifications>
+    }
+</div>
+
+@code {
+    private bool open;
+
+    private void Close() => open = false;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        Close();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private readonly CancellationTokenSource stop = new();
+    private HubConnection connection = default!;
+    private long count;
+    private int revision;
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        Inbox.Changed += OnChanged;
+        var accessToken = Session.AccessToken;
+        connection = new HubConnectionBuilder()
+            .WithUrl(new Uri(Http.BaseAddress!, "hubs/notifications"),
+                options => options.AccessTokenProvider = () => Task.FromResult(accessToken))
+            .WithAutomaticReconnect()
+            .Build();
+        connection.On("NotificationsChanged", () => InvokeAsync(() =>
+        {
+            if (!stop.IsCancellationRequested) Inbox.Sync();
+        }));
+        _ = RefreshAsync(stop.Token);
+        _ = MaintainConnectionAsync(stop.Token);
+    }
+
+    private void OnChanged() =>
+        _ = InvokeAsync(() => RefreshAsync(stop.Token));
+
+    private async Task MaintainConnectionAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                if (connection.State == HubConnectionState.Disconnected)
+                {
+                    try { await connection.StartAsync(token); }
+                    catch (Exception ex)
+                    {
+                        Logger.LogDebug(ex, "Live notifications unavailable. Retrying in 30 seconds.");
+                    }
+                }
+                if (!await timer.WaitForNextTickAsync(token)) break;
+                if (connection.State != HubConnectionState.Connected) Inbox.Sync();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        var request = ++revision;
+        try
+        {
+            var value = await Http.GetFromJsonAsync<long>("api/notifications/unread-count", token);
+            if (request == revision && !token.IsCancellationRequested)
+            {
+                count = value;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            // Keep the last known count until the next refresh.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        Inbox.Changed -= OnChanged;
+        stop.Cancel();
+        await connection.DisposeAsync();
+        stop.Dispose();
+    }
+}

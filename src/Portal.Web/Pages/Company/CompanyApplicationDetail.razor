@@ -347,16 +347,18 @@ else
                                                         {
                                                             @if (allowedTransitions.Count > 0)
                                                             {
-                                                                <div class="actions" style="margin-top: .5rem; align-items: center;">
-                                                                    <label for="@($"stage-status-{jobStage.Id}")" style="margin: 0;">Posunout stav kola:</label>
-                                                                    <select id="@($"stage-status-{jobStage.Id}")"
-                                                                            value="@GetSelectedStageStatus(assigned, allowedTransitions)"
-                                                                            @onchange="e => OnStageStatusSelectionChanged(jobStage.Id, e)">
-                                                                        @foreach (var st in allowedTransitions)
-                                                                        {
-                                                                            <option value="@st">@ApplicationDisplayHelpers.GetStageStatusLabel(st)</option>
-                                                                        }
-                                                                    </select>
+                                                                <div class="stage-transition">
+                                                                    <div class="field">
+                                                                        <label for="@($"stage-status-{jobStage.Id}")">Nový stav kola</label>
+                                                                        <select id="@($"stage-status-{jobStage.Id}")"
+                                                                                value="@GetSelectedStageStatus(assigned, allowedTransitions)"
+                                                                                @onchange="e => OnStageStatusSelectionChanged(jobStage.Id, e)">
+                                                                            @foreach (var st in allowedTransitions)
+                                                                            {
+                                                                                <option value="@st">@ApplicationDisplayHelpers.GetStageStatusLabel(st)</option>
+                                                                            }
+                                                                        </select>
+                                                                    </div>
                                                                     <button type="button" disabled="@busy"
                                                                             @onclick="() => UpdateStageStatusAsync(assigned, allowedTransitions)">
                                                                         Uložit stav kola
@@ -406,34 +408,36 @@ else
 
                                                             @if (!IsApplicationClosed)
                                                             {
-                                                                <div style="margin-top: .75rem; max-width: 34rem;">
+                                                                <form class="evaluation-editor" @onsubmit="() => SaveEvaluationAsync(jobStage.Id)" @onsubmit:preventDefault>
                                                                     <h5>@(evalForm.EditingEvaluationId.HasValue ? "Upravit hodnocení" : "Přidat hodnocení")</h5>
-                                                                    <div style="display: grid; gap: .5rem;">
-                                                                        <div>
-                                                                            <label for="@($"eval-score-{jobStage.Id}")">Skóre (0–100, volitelné)</label>
-                                                                            <input type="number" id="@($"eval-score-{jobStage.Id}")" min="0" max="100"
-                                                                                   @bind="evalForm.Score" placeholder="např. 85" />
+                                                                    <div class="evaluation-fields">
+                                                                        <div class="field">
+                                                                            <label for="@($"eval-score-{jobStage.Id}")">Skóre <span class="field-hint">(nepovinné)</span></label>
+                                                                            <div class="evaluation-score">
+                                                                                <input type="number" id="@($"eval-score-{jobStage.Id}")" min="0" max="100"
+                                                                                       @bind="evalForm.Score" placeholder="85" aria-describedby="@($"score-help-{jobStage.Id}")" />
+                                                                                <span aria-hidden="true">/ 100</span>
+                                                                            </div>
+                                                                            <span class="sr-only" id="@($"score-help-{jobStage.Id}")">Zadejte číslo od 0 do 100.</span>
                                                                         </div>
-
-                                                                        <div>
-                                                                            <label for="@($"eval-note-{jobStage.Id}")">Poznámka / zpětná vazba *</label>
-                                                                            <textarea id="@($"eval-note-{jobStage.Id}")" rows="3" @bind="evalForm.Note"
-                                                                                      placeholder="Shrnutí výkonu uchazeče v tomto kole…"></textarea>
-                                                                        </div>
-
-                                                                        <div class="actions">
-                                                                            <button type="button" disabled="@busy" @onclick="() => SaveEvaluationAsync(jobStage.Id)">
-                                                                                @(evalForm.EditingEvaluationId.HasValue ? "Uložit úpravu hodnocení" : "Uložit hodnocení")
-                                                                            </button>
-                                                                            @if (evalForm.EditingEvaluationId.HasValue)
-                                                                            {
-                                                                                <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
-                                                                                    Zrušit
-                                                                                </button>
-                                                                            }
+                                                                        <div class="field">
+                                                                            <label for="@($"eval-note-{jobStage.Id}")">Zpětná vazba</label>
+                                                                            <textarea id="@($"eval-note-{jobStage.Id}")" rows="4" required @bind="evalForm.Note"
+                                                                                      placeholder="Co se kandidátovi povedlo? Co doporučujete ověřit v dalším kole?"></textarea>
                                                                         </div>
                                                                     </div>
-                                                                </div>
+                                                                    <div class="actions">
+                                                                        <button type="submit" disabled="@busy">
+                                                                            @(evalForm.EditingEvaluationId.HasValue ? "Uložit úpravu hodnocení" : "Uložit hodnocení")
+                                                                        </button>
+                                                                        @if (evalForm.EditingEvaluationId.HasValue)
+                                                                        {
+                                                                            <button type="button" class="btn-secondary" disabled="@busy" @onclick="() => CancelEditEvaluation(jobStage.Id)">
+                                                                                Zrušit
+                                                                            </button>
+                                                                        }
+                                                                    </div>
+                                                                </form>
                                                             }
                                                         </div>
                                                     }

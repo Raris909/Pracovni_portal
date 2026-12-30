@@ -22,10 +22,10 @@ else
     }
 
     <section>
-        <h2>Přiřazené firmy</h2>
+        <h2>Moje firmy</h2>
         @if (companies is null || companies.Count == 0)
         {
-            <p>Zatím nejste členem žádné firmy. Můžete založit novou níže.</p>
+            <p>Zatím nejste členem žádné firmy. První firemní profil si můžete vytvořit níže.</p>
         }
         else
         {
@@ -50,7 +50,7 @@ else
                             <td>@item.Membership.Role</td>
                             <td class="actions">
                                 <a class="btn-secondary" href="@($"company/{item.Company.Id}/jobs")">Pozice</a>
-                                <a class="btn-secondary" href="@($"company/{item.Company.Id}/team")">HR Tým</a>
+                                <a class="btn-secondary" href="@($"company/{item.Company.Id}/team")">HR tým</a>
                             </td>
                         </tr>
                     }
@@ -69,7 +69,7 @@ else
             <p role="status" class="status-success-text">@successMessage</p>
         }
 
-        <EditForm Model="model" OnValidSubmit="CreateAsync">
+        <EditForm class="editor-grid" Model="model" OnValidSubmit="CreateAsync">
             <DataAnnotationsValidator />
 
             <div>
@@ -78,28 +78,29 @@ else
             </div>
 
             <div>
-                <label for="reg-num">IČO / Registrační číslo</label>
+                <label for="reg-num">IČO nebo registrační číslo</label>
                 <InputText id="reg-num" @bind-Value="model.RegistrationNumber" />
             </div>
 
             <div>
-                <label for="country">Kód země (2 velká písmena, např. CZ)</label>
-                <InputText id="country" @bind-Value="model.CountryCode" placeholder="CZ" />
+                <label for="country">Kód země</label>
+                <InputText id="country" @bind-Value="model.CountryCode" maxlength="2" placeholder="CZ" aria-describedby="country-help" />
+                <p class="field-hint" id="country-help">Použijte dvě velká písmena, např. CZ nebo SK.</p>
             </div>
 
             <div>
                 <label for="website">Webové stránky</label>
-                <InputText id="website" type="url" @bind-Value="model.WebsiteUrl" placeholder="https://example.com" />
+                <InputText id="website" type="url" @bind-Value="model.WebsiteUrl" placeholder="https://www.firma.cz" />
             </div>
 
-            <div>
+            <div class="full-field">
                 <label for="address">Adresa</label>
                 <InputText id="address" @bind-Value="model.Address" />
             </div>
 
-            <div>
+            <div class="full-field">
                 <label for="description">Popis firmy</label>
-                <InputTextArea id="description" @bind-Value="model.Description" rows="4" />
+                <InputTextArea id="description" placeholder="Čemu se vaše firma věnuje a jak se u vás pracuje?" @bind-Value="model.Description" rows="4" />
             </div>
 
             <button type="submit" disabled="@saving">

@@ -1,0 +1,161 @@
+@page "/notifications/settings"
+@using Portal.Contracts.Auth
+@using Portal.Contracts.Notifications
+@inject Portal.Web.Services.AuthSession Session
+@inject HttpClient Http
+
+<PageTitle>Nastavení oznámení</PageTitle>
+<nav class="back-nav notification-back" aria-label="Zpětná navigace">
+    @if (From == "account")
+    {
+        <a href="account"><PortalIcon Name="chevron" /> Zpět na můj účet</a>
+    }
+    else
+    {
+        <a href="notifications"><PortalIcon Name="chevron" /> Všechna oznámení</a>
+    }
+</nav>
+<h1>Nastavení oznámení</h1>
+@if (Session.User is null)
+{
+    <p>Pro změnu nastavení se <a href="login">přihlaste</a>.</p>
+}
+else if (original is null)
+{
+    @if (error)
+    {
+        <p role="alert">Nastavení se nepodařilo načíst.</p>
+        <button class="btn-secondary" @onclick="LoadAsync">Zkusit znovu</button>
+    }
+    else
+    {
+        <p role="status">Načítám nastavení…</p>
+    }
+}
+else
+{
+    var company = Session.User.Role == UserRoles.Company;
+    <p class="muted-text">Změny platí pro nová oznámení na všech zařízeních. Dosavadní oznámení zůstanou ve schránce.</p>
+    <section class="notification-preferences">
+        <fieldset disabled="@busy">
+            <legend>Aktivita na portálu</legend>
+            <NotificationSwitch Title="Zprávy v chatu" Description="Zprávy vám do chatu přijdou i po vypnutí oznámení."
+                Value="draft.Chat" ValueChanged="value => Change(draft with { Chat = value })" />
+            <NotificationSwitch Title="Přihlášky a výběrová řízení"
+                Description="@(company ? "Nové přihlášky a změny v jejich přiřazení." : "Změny stavu přihlášek, jednotlivých kol a ukončení příjmu přihlášek.")"
+                Value="draft.Applications" ValueChanged="value => Change(draft with { Applications = value })" />
+            <NotificationSwitch Title="Termíny pohovorů"
+                Description="@(company ? "Rezervace a zrušení pohovorů, které vedete." : "Nové volné termíny pro vaše přihlášky.")"
+                Value="draft.Interviews" ValueChanged="value => Change(draft with { Interviews = value })" />
+            @if (company)
+            {
+                <NotificationSwitch Title="HR tým" Description="Změny vašeho členství a role ve firmě."
+                    Value="draft.Team" ValueChanged="value => Change(draft with { Team = value })" />
+            }
+        </fieldset>
+        <fieldset disabled="@busy">
+            <legend>Připomínky potvrzených pohovorů</legend>
+            <p class="muted-text">Každou připomínku můžete nastavit od 1 minuty do 7 dnů (168 hodin) před pohovorem.</p>
+            <NotificationSwitch Title="První připomínka" Value="draft.Reminder24Hours"
+                ValueChanged="value => Change(draft with { Reminder24Hours = value, FirstReminderMinutes = ValidOrDefault(draft.FirstReminderMinutes, original.FirstReminderMinutes) })" />
+            @if (draft.Reminder24Hours)
+            {
+                <ReminderTime @key="(reset, 1)" Title="První připomínka" InitialMinutes="draft.FirstReminderMinutes"
+                    MinutesChanged="value => Change(draft with { FirstReminderMinutes = value })" />
+            }
+            <NotificationSwitch Title="Druhá připomínka" Value="draft.Reminder1Hour"
+                ValueChanged="value => Change(draft with { Reminder1Hour = value, SecondReminderMinutes = ValidOrDefault(draft.SecondReminderMinutes, original.SecondReminderMinutes) })" />
+            @if (draft.Reminder1Hour)
+            {
+                <ReminderTime @key="(reset, 2)" Title="Druhá připomínka" InitialMinutes="draft.SecondReminderMinutes"
+                    MinutesChanged="value => Change(draft with { SecondReminderMinutes = value })" />
+            }
+            @if (draft.TimingError() is { } message)
+            {
+                <p role="alert">@message</p>
+            }
+        </fieldset>
+        <div class="actions">
+            <button disabled="@(busy || draft == original || draft.TimingError() is not null)" @onclick="SaveAsync">@(busy ? "Ukládám…" : "Uložit nastavení")</button>
+            <button class="btn-secondary" disabled="@busy" @onclick="Reset">Obnovit výchozí</button>
+        </div>
+        @if (error)
+        {
+            <p role="alert">Změny se nepodařilo uložit. Zkuste to znovu.</p>
+        }
+        else if (saved)
+        {
+            <p role="status" class="status-success-text">
+                Nastavení oznámení je uložené.
+                @if (From == "account")
+                {
+                    <a href="account">Zpět na můj účet</a>
+                }
+            </p>
+        }
+        else if (draft != original)
+        {
+            <p role="status" class="muted-text">Máte neuložené změny.</p>
+        }
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+
+    private const string Path = "api/notifications/preferences";
+    private NotificationPreferences? original;
+    private NotificationPreferences draft = new();
+    private bool busy, error, saved;
+    private int reset;
+
+    private static int ValidOrDefault(int value, int fallback) =>
+        value is >= 1 and <= NotificationPreferences.MaxMinutes ? value : fallback;
+
+    private void Reset()
+    {
+        reset++;
+        Change(new());
+    }
+
+    protected override Task OnInitializedAsync() => Session.User is null ? Task.CompletedTask : LoadAsync();
+
+    private void Change(NotificationPreferences value)
+    {
+        draft = value;
+        saved = error = false;
+    }
+
+    private async Task LoadAsync()
+    {
+        error = false;
+        try
+        {
+            original = await Http.GetFromJsonAsync<NotificationPreferences>(Path);
+            if (original is null) error = true;
+            else draft = original;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            error = true;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = false;
+        try
+        {
+            using var response = await Http.PutAsJsonAsync(Path, draft);
+            response.EnsureSuccessStatusCode();
+            original = draft;
+            saved = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            error = true;
+        }
+        finally { busy = false; }
+    }
+}

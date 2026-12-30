@@ -1,14 +1,241 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Portal.Api.Notifications;
 using Portal.Contracts.Auth;
 using Portal.Contracts.Recruitment;
+using Portal.Contracts.Notifications;
 
 namespace Portal.IntegrationTests;
 
 public sealed class InterviewBookingTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
     private readonly DateTimeOffset start = new(DateTime.UtcNow.Date.AddDays(30).AddHours(10), TimeSpan.Zero);
+
+    private Task<object?> PendingAsync(Guid bookingId) =>
+        fixture.QueryAsync("SELECT count(*) FROM portal.scheduled_notifications WHERE booking_id=$1", bookingId);
+
+    [Fact]
+    public async Task PreferenceChangesRebuildOnlyPendingRemindersAndCancellationClearsTheQueue()
+    {
+        const string path = "/api/notifications/preferences";
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        var booking = await BookAsync(candidate, context, context.SlotId);
+        Assert.Equal(4L, await PendingAsync(booking.Id));
+
+        var disabled = new NotificationPreferences(Reminder24Hours: false, Reminder1Hour: false);
+        (await candidate.PutAsJsonAsync(path, disabled)).EnsureSuccessStatusCode();
+        Assert.Equal(2L, await PendingAsync(booking.Id));
+        (await candidate.PutAsJsonAsync(path, new NotificationPreferences())).EnsureSuccessStatusCode();
+        Assert.Equal(4L, await PendingAsync(booking.Id));
+
+        await RunRemindersAsync(start.AddHours(-24));
+        Assert.Equal(2L, await PendingAsync(booking.Id));
+        (await candidate.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).EnsureSuccessStatusCode();
+        Assert.Equal(0L, await PendingAsync(booking.Id));
+        Assert.Empty(await RemindersAsync(candidate));
+    }
+
+    [Fact]
+    public async Task LateWorkerDeliversOnlyTheLatestValidReminder()
+    {
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        var booking = await BookAsync(candidate, context, context.SlotId);
+        await RunRemindersAsync(start.AddMinutes(-35));
+        Assert.Equal("Pohovor začne brzy", Assert.Single(await RemindersAsync(candidate)).Title);
+        Assert.Equal(0L, await PendingAsync(booking.Id));
+    }
+
+    [Fact]
+    public async Task CustomRemindersRunPerRecipientAndDoNotRepeatAfterEditing()
+    {
+        const string path = "/api/notifications/preferences";
+        using var candidate = fixture.CreateClient();
+        using var hr = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        hr.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", context.HrToken);
+        await BookAsync(candidate, context, context.SlotId);
+        var custom = new NotificationPreferences(FirstReminderMinutes: 150, SecondReminderMinutes: 15);
+        (await candidate.PutAsJsonAsync(path, custom)).EnsureSuccessStatusCode();
+        Assert.Equal(custom, await candidate.GetFromJsonAsync<NotificationPreferences>(path));
+        (await hr.PutAsJsonAsync(path, new NotificationPreferences(FirstReminderMinutes: 30,
+            SecondReminderMinutes: 2880))).EnsureSuccessStatusCode();
+
+        await RunRemindersAsync(start.AddDays(-2));
+        Assert.Single(await RemindersAsync(hr));
+        await RunRemindersAsync(start.AddMinutes(-151));
+        Assert.Empty(await RemindersAsync(candidate));
+        await RunRemindersAsync(start.AddMinutes(-150));
+        Assert.Single(await RemindersAsync(candidate));
+        (await candidate.PutAsJsonAsync(path, custom with { FirstReminderMinutes = 90 })).EnsureSuccessStatusCode();
+        await RunRemindersAsync(start.AddMinutes(-90));
+        await RunRemindersAsync(start.AddMinutes(-30));
+        Assert.Equal(2, (await RemindersAsync(hr)).Length);
+        Assert.Single(await RemindersAsync(candidate));
+        await RunRemindersAsync(start.AddMinutes(-15));
+        Assert.Equal(2, (await RemindersAsync(candidate)).Length);
+    }
+
+    [Fact]
+    public async Task ReminderTimesMustBeInRangeAndDistinctWhenEnabled()
+    {
+        using var candidate = fixture.CreateClient();
+        await RegisterAsync(candidate);
+        const string path = "/api/notifications/preferences";
+        foreach (var invalid in new[]
+        {
+            new NotificationPreferences(FirstReminderMinutes: 0),
+            new NotificationPreferences(SecondReminderMinutes: 10081),
+            new NotificationPreferences(FirstReminderMinutes: 60)
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await candidate.PutAsJsonAsync(path, invalid)).StatusCode);
+        var limits = new NotificationPreferences(FirstReminderMinutes: 10080, SecondReminderMinutes: 1);
+        (await candidate.PutAsJsonAsync(path, limits)).EnsureSuccessStatusCode();
+        Assert.Equal(limits, await candidate.GetFromJsonAsync<NotificationPreferences>(path));
+        (await candidate.PutAsJsonAsync(path, new NotificationPreferences(Reminder1Hour: false,
+            FirstReminderMinutes: 60))).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task InterviewPreferencesApplyToEachRecipientAndReminderSeparately()
+    {
+        const string url = "/api/notifications";
+        const string preferences = url + "/preferences";
+        using var candidate = fixture.CreateClient();
+        using var hr = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        hr.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", context.HrToken);
+        (await candidate.PutAsJsonAsync(preferences,
+            new NotificationPreferences(Interviews: false, Reminder24Hours: false))).EnsureSuccessStatusCode();
+        (await hr.PutAsJsonAsync(preferences,
+            new NotificationPreferences(Interviews: false, Team: false, Reminder1Hour: false))).EnsureSuccessStatusCode();
+        await CreateSlotAsync(context, start.AddHours(3));
+        await BookAsync(candidate, context, context.SlotId);
+        Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal("Nová přihláška", Assert.Single((await hr.GetFromJsonAsync<NotificationResponse[]>(url))!).Title);
+
+        await RunRemindersAsync(start.AddHours(-24));
+        Assert.Empty(await RemindersAsync(candidate));
+        Assert.Equal("Připomínka pohovoru", Assert.Single(await RemindersAsync(hr)).Title);
+        await RunRemindersAsync(start.AddHours(-1));
+        Assert.Equal("Pohovor začne brzy", Assert.Single(await RemindersAsync(candidate)).Title);
+        Assert.Single(await RemindersAsync(hr));
+        await fixture.QueryAsync("UPDATE portal.company_members SET is_active=false WHERE id=$1", context.MemberId);
+        Assert.Empty((await hr.GetFromJsonAsync<NotificationResponse[]>(url))!);
+    }
+
+    [Fact]
+    public async Task RemindersReachBothParticipantsOncePerCheckpointAndDisappearOnCancellation()
+    {
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        using var hr = fixture.CreateClient();
+        hr.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", context.HrToken);
+        var booking = await BookAsync(candidate, context, context.SlotId);
+
+        await RunRemindersAsync(start.AddHours(-24).AddSeconds(-1));
+        Assert.Empty(await RemindersAsync(candidate));
+        await Task.WhenAll(RunRemindersAsync(start.AddHours(-24)), RunRemindersAsync(start.AddHours(-24)));
+        await RunRemindersAsync(start.AddHours(-2));
+        var first = Assert.Single(await RemindersAsync(candidate));
+        Assert.Equal("Připomínka pohovoru", first.Title);
+        Assert.Equal(context.ApplicationId, first.ApplicationId);
+        Assert.Null(first.CompanyId);
+        Assert.False(first.IsRead);
+        var local = TimeZoneInfo.ConvertTime(start, TimeZoneInfo.FindSystemTimeZoneById("Europe/Prague"));
+        Assert.Contains($"{local:d. M. yyyy} v {local:HH:mm} (čas v Praze) · Developer · Test company", first.Context);
+        Assert.DoesNotContain("meet.example.com", first.Context);
+        var hrNotice = Assert.Single(await RemindersAsync(hr));
+        Assert.Equal(context.CompanyId, hrNotice.CompanyId);
+        Assert.Equal(context.ApplicationId, hrNotice.ApplicationId);
+        Assert.EndsWith("Developer · Test User", hrNotice.Context);
+
+        (await candidate.PutAsync($"/api/notifications/{first.Id}/read", null)).EnsureSuccessStatusCode();
+        await RunRemindersAsync(start.AddHours(-1));
+        await RunRemindersAsync(start.AddMinutes(-10));
+        var both = await RemindersAsync(candidate);
+        Assert.Equal(2, both.Length);
+        Assert.True(both.Single(n => n.Id == first.Id).IsRead);
+        Assert.Equal("Pohovor začne brzy", both.Single(n => !n.IsRead).Title);
+        Assert.Equal(2, (await RemindersAsync(hr)).Length);
+
+        (await candidate.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).EnsureSuccessStatusCode();
+        await RunRemindersAsync(start.AddMinutes(-5));
+        Assert.Empty(await RemindersAsync(candidate));
+        Assert.Empty(await RemindersAsync(hr));
+    }
+
+    [Fact]
+    public async Task RemindersSkipMissedCheckpointsAndIneligibleBookings()
+    {
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        var booking = await BookAsync(candidate, context, context.SlotId);
+        await RunRemindersAsync(start);
+        Assert.Equal(0L, await PendingAsync(booking.Id));
+        Assert.Empty(await RemindersAsync(candidate));
+
+        await fixture.QueryAsync("UPDATE portal.interview_bookings SET booked_at=$2 WHERE id=$1",
+            booking.Id, start.AddHours(-3));
+        await RunRemindersAsync(start.AddHours(-2));
+        Assert.Empty(await RemindersAsync(candidate));
+        await RunRemindersAsync(start.AddMinutes(-35));
+        Assert.Equal("Pohovor začne brzy", Assert.Single(await RemindersAsync(candidate)).Title);
+    }
+
+    [Theory]
+    [InlineData("UPDATE portal.applications SET status='withdrawn' WHERE id=$1")]
+    [InlineData("UPDATE portal.application_stages SET status='skipped', started_at=now(), completed_at=now() WHERE application_id=$1")]
+    [InlineData("UPDATE portal.interview_bookings SET status='cancelled', cancelled_at=now() WHERE application_id=$1")]
+    [InlineData("UPDATE portal.interview_slots SET is_active=false WHERE id IN (SELECT slot_id FROM portal.interview_bookings WHERE application_id=$1)")]
+    public async Task InactiveInterviewsDoNotGenerateReminders(string update)
+    {
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        await BookAsync(candidate, context, context.SlotId);
+        await fixture.QueryAsync(update, context.ApplicationId);
+        await RunRemindersAsync(start.AddHours(-24));
+        await RunRemindersAsync(start.AddHours(-1));
+        Assert.Empty(await RemindersAsync(candidate));
+    }
+
+    private async Task RunRemindersAsync(DateTimeOffset now)
+    {
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var inbox = scope.ServiceProvider.GetRequiredService<INotificationRepository>();
+        await inbox.ProcessReminderBatchAsync(now, CancellationToken.None);
+    }
+
+    private static async Task<NotificationResponse[]> RemindersAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<NotificationResponse[]>("/api/notifications"))!
+            .Where(item => item.Title is "Připomínka pohovoru" or "Pohovor začne brzy").ToArray();
+
+    [Fact]
+    public async Task InterviewAndRecruitmentNotificationsRespectMembershipAndIgnoreRepeatedUpdates()
+    {
+        using var candidate = fixture.CreateClient();
+        var context = await CreateScenarioAsync(candidate);
+        using var hr = fixture.CreateClient();
+        hr.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", context.HrToken);
+        const string url = "/api/notifications";
+        var slot = Assert.Single((await candidate.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Equal("Nový termín pohovoru", slot.Title);
+        var booking = await BookAsync(candidate, context, context.SlotId);
+        (await candidate.DeleteAsync($"{context.Path}/bookings/{booking.Id}")).EnsureSuccessStatusCode();
+        Assert.Equal(3, await hr.GetFromJsonAsync<int>($"{url}/unread-count"));
+
+        await fixture.QueryAsync("UPDATE portal.application_stages SET status='skipped', started_at=now(), completed_at=now() WHERE application_id=$1", context.ApplicationId);
+        for (var i = 0; i < 2; i++)
+            await fixture.QueryAsync("UPDATE portal.applications SET status='accepted' WHERE id=$1", context.ApplicationId);
+        Assert.Equal(3, await candidate.GetFromJsonAsync<int>($"{url}/unread-count"));
+        await fixture.QueryAsync("UPDATE portal.company_members SET is_active=false WHERE id=$1", context.MemberId);
+        var ended = Assert.Single((await hr.GetFromJsonAsync<NotificationResponse[]>(url))!);
+        Assert.Null(ended.ApplicationId);
+        Assert.Null(ended.CompanyId);
+    }
 
     [Fact]
     public async Task CandidateCanDiscoverBookCancelAndRebookWhileKeepingHistory()

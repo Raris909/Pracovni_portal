@@ -1,0 +1,14 @@
+@page "/notifications"
+@inject Portal.Web.Services.AuthSession Session
+
+<PageTitle>Oznámení</PageTitle>
+<h1>Oznámení</h1>
+@if (Session.User is null)
+{
+    <p>Pro zobrazení oznámení se <a href="login">přihlaste</a>.</p>
+}
+else
+{
+    <a class="btn-secondary" href="notifications/settings"><PortalIcon Name="filter" /> Nastavení oznámení</a>
+    <NotificationList />
+}

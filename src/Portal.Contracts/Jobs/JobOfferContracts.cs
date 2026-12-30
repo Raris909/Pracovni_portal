@@ -64,10 +64,10 @@ public static class SalaryPeriods
 
 public sealed class JobOfferRequest : IValidatableObject
 {
-    [Required, MaxLength(200)]
+    [Required(ErrorMessage = "Zadejte název pozice."), MaxLength(200)]
     public string Title { get; set; } = "";
 
-    [Required, MaxLength(20000)]
+    [Required(ErrorMessage = "Popište náplň práce."), MaxLength(20000)]
     public string Description { get; set; } = "";
 
     [Required(AllowEmptyStrings = true), MaxLength(20000)]
@@ -76,10 +76,10 @@ public sealed class JobOfferRequest : IValidatableObject
     [MaxLength(200)]
     public string? Location { get; set; }
 
-    [Required, RegularExpression("^(onsite|hybrid|remote)$")]
+    [Required(ErrorMessage = "Vyberte režim práce."), RegularExpression("^(onsite|hybrid|remote)$")]
     public string WorkMode { get; set; } = "";
 
-    [Required, RegularExpression("^(full_time|part_time|contract|internship)$")]
+    [Required(ErrorMessage = "Vyberte typ úvazku."), RegularExpression("^(full_time|part_time|contract|internship)$")]
     public string EmploymentType { get; set; } = "";
 
     [Range(typeof(decimal), "0", "9999999999.99", ParseLimitsInInvariantCulture = true)]
@@ -88,7 +88,7 @@ public sealed class JobOfferRequest : IValidatableObject
     [Range(typeof(decimal), "0", "9999999999.99", ParseLimitsInInvariantCulture = true)]
     public decimal? SalaryMax { get; set; }
 
-    [RegularExpression("^[A-Z]{3}$")]
+    [RegularExpression("^[A-Z]{3}$", ErrorMessage = "Zadejte třípísmenný kód měny, např. CZK.")]
     public string? SalaryCurrency { get; set; }
 
     [RegularExpression("^(hour|month|year)$")]
@@ -100,22 +100,22 @@ public sealed class JobOfferRequest : IValidatableObject
     {
         var hasSalary = SalaryMin.HasValue || SalaryMax.HasValue;
         if (hasSalary && (string.IsNullOrEmpty(SalaryCurrency) || string.IsNullOrEmpty(SalaryPeriod)))
-            yield return new ValidationResult("Salary currency and period are required when a salary is specified.",
+            yield return new ValidationResult("Doplňte měnu a období mzdy.",
                 [nameof(SalaryCurrency), nameof(SalaryPeriod)]);
 
         if (!hasSalary && (SalaryCurrency is not null || SalaryPeriod is not null))
-            yield return new ValidationResult("A salary amount is required when currency or period is specified.",
+            yield return new ValidationResult("Zadejte alespoň jednu částku mzdy.",
                 [nameof(SalaryMin), nameof(SalaryMax)]);
 
         if (SalaryMin.HasValue && SalaryMax.HasValue && SalaryMax < SalaryMin)
-            yield return new ValidationResult("Maximum salary must be greater than or equal to minimum salary.",
+            yield return new ValidationResult("Horní hranice mzdy nesmí být nižší než dolní.",
                 [nameof(SalaryMax)]);
 
         if (SalaryMin.HasValue && decimal.Round(SalaryMin.Value, 2) != SalaryMin.Value)
-            yield return new ValidationResult("Salary must have at most two decimal places.", [nameof(SalaryMin)]);
+            yield return new ValidationResult("U mzdy zadejte nejvýše dvě desetinná místa.", [nameof(SalaryMin)]);
 
         if (SalaryMax.HasValue && decimal.Round(SalaryMax.Value, 2) != SalaryMax.Value)
-            yield return new ValidationResult("Salary must have at most two decimal places.", [nameof(SalaryMax)]);
+            yield return new ValidationResult("U mzdy zadejte nejvýše dvě desetinná místa.", [nameof(SalaryMax)]);
     }
 }
 

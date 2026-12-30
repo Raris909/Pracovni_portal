@@ -10,7 +10,7 @@ namespace Portal.Api.Chat;
 public sealed class ChatHub(
     IChatRepository chatRepository,
     ChatMessageDelivery messageDelivery,
-    ChatConnections connections,
+    SessionConnections connections,
     AccessTokenRepository tokens) : Hub
 {
     public override async Task OnConnectedAsync()

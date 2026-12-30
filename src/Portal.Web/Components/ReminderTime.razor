@@ -1,0 +1,29 @@
+<div class="reminder-time" role="group" aria-label="@Title">
+    <label>Hodiny
+        <input type="number" inputmode="numeric" min="0" max="168" step="1" required
+               aria-label="@($"{Title} – hodiny")" @bind="hours" @bind:event="oninput" @bind:after="UpdateAsync" />
+    </label>
+    <label>Minuty
+        <input type="number" inputmode="numeric" min="0" max="59" step="1" required
+               aria-label="@($"{Title} – minuty")" @bind="minutes" @bind:event="oninput" @bind:after="UpdateAsync" />
+    </label>
+    <span>před začátkem</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public int InitialMinutes { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> MinutesChanged { get; set; }
+
+    private int? hours, minutes;
+
+    protected override void OnInitialized()
+    {
+        hours = InitialMinutes / 60;
+        minutes = InitialMinutes % 60;
+    }
+
+    private Task UpdateAsync() => MinutesChanged.InvokeAsync(
+        hours is >= 0 and <= 168 && minutes is >= 0 and <= 59
+            ? hours.Value * 60 + minutes.Value : 0);
+}

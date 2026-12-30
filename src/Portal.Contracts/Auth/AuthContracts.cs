@@ -75,10 +75,13 @@ public sealed class RegisterRequest : IValidatableObject
 
 public sealed class LoginRequest
 {
-    [Required, EmailAddress, MaxLength(254)]
+    [Required(ErrorMessage = "Zadejte e-mail.")]
+    [EmailAddress(ErrorMessage = "Zadejte platnou e-mailovou adresu.")]
+    [MaxLength(254, ErrorMessage = "E-mail může mít nejvýše 254 znaků.")]
     public string Email { get; set; } = "";
 
-    [Required, MaxLength(128)]
+    [Required(ErrorMessage = "Zadejte heslo.")]
+    [MaxLength(128, ErrorMessage = "Heslo může mít nejvýše 128 znaků.")]
     public string Password { get; set; } = "";
 }
 

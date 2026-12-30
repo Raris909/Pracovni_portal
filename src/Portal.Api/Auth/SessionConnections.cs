@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
 
-namespace Portal.Api.Chat;
+namespace Portal.Api.Auth;
 
-public sealed class ChatConnections
+public sealed class SessionConnections
 {
     private readonly ConcurrentDictionary<string, (Guid TokenId, HubCallerContext Connection)> connections = new();
 

@@ -1,0 +1,15 @@
+<label class="notification-switch">
+    <span>
+        <strong>@Title</strong>
+        @if (Description is not null) { <small>@Description</small> }
+    </span>
+    <input type="checkbox" role="switch" aria-label="@Title" checked="@Value"
+           @onchange="args => ValueChanged.InvokeAsync((bool)args.Value!)" />
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter, EditorRequired] public bool Value { get; set; }
+    [Parameter, EditorRequired] public EventCallback<bool> ValueChanged { get; set; }
+}

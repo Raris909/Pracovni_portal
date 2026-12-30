@@ -5,15 +5,9 @@ using Portal.Contracts.Applications;
 
 namespace Portal.Api.Applications;
 
-public sealed class ApplicationSubmissionService : IApplicationSubmissionService
+public sealed class ApplicationSubmissionService(NpgsqlDataSource dataSource) : IApplicationSubmissionService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly NpgsqlDataSource _dataSource;
-
-    public ApplicationSubmissionService(NpgsqlDataSource dataSource)
-    {
-        _dataSource = dataSource;
-    }
 
     public async Task<SubmittedApplicationResult> SubmitApplicationAsync(
         Guid candidateId,
@@ -22,309 +16,313 @@ public sealed class ApplicationSubmissionService : IApplicationSubmissionService
         IReadOnlyList<Guid>? documentIds,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var db = new Db(connection, transaction, cancellationToken);
 
-        // 1. Ensure candidate_profiles row exists for this user
-        const string ensureProfileSql = """
-            INSERT INTO portal.candidate_profiles (user_id)
-            SELECT id FROM portal.users WHERE id = @CandidateId AND is_active = true
-            ON CONFLICT (user_id) DO NOTHING;
-            """;
+        // The candidate's profile data is frozen into the application, so later profile edits do not change it.
+        await EnsureProfileExistsAsync(db, candidateId);
+        var profile = await LoadProfileAsync(db, candidateId);
+        var experiences = await LoadExperiencesAsync(db, candidateId);
+        var education = await LoadEducationAsync(db, candidateId);
+        var snapshot = ToSnapshot(profile, experiences, education);
+        var documents = ChooseDocuments(documentIds, profile.CurrentCvId);
 
-        await using (var ensureCmd = new NpgsqlCommand(ensureProfileSql, connection, transaction))
-        {
-            ensureCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            await ensureCmd.ExecuteNonQueryAsync(cancellationToken);
-        }
+        var companyId = await GetOpenOfferCompanyAsync(db, jobOfferId);
+        await VerifyDocumentsAsync(db, candidateId, documents);
 
-        // 2. Load candidate profile + user info + current_cv_id
-        const string profileSql = """
-            SELECT
-                u.first_name,
-                u.last_name,
-                u.email,
-                u.phone,
-                p.headline,
-                p.summary,
-                p.city,
-                p.country_code,
-                p.skills,
-                p.current_cv_id
+        var cover = string.IsNullOrWhiteSpace(coverMessage) ? null : coverMessage.Trim();
+        var saved = await InsertApplicationAsync(db, jobOfferId, companyId, candidateId, cover, snapshot);
+        await AttachDocumentsAsync(db, saved.Id, candidateId, documents);
+        await CreateStagesAsync(db, saved.Id, jobOfferId, companyId);
+        await CreateConversationAsync(db, saved.Id, companyId, candidateId);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return new SubmittedApplicationResult(
+            Id: saved.Id,
+            JobOfferId: jobOfferId,
+            CompanyId: companyId,
+            CandidateId: candidateId,
+            Status: ApplicationStatuses.Submitted,
+            CoverMessage: cover,
+            ProfileSnapshot: snapshot,
+            AttachedDocumentIds: documents.ToList(),
+            SubmittedAt: saved.SubmittedAt,
+            UpdatedAt: saved.UpdatedAt);
+    }
+
+    // ---- Candidate profile -------------------------------------------------------------------------------
+
+    // Creates an empty profile row for an active user who has none yet (no-op otherwise).
+    private static Task EnsureProfileExistsAsync(Db db, Guid candidateId) => db.ExecuteAsync(
+        """
+        INSERT INTO portal.candidate_profiles (user_id)
+        SELECT id FROM portal.users WHERE id = @CandidateId AND is_active = true
+        ON CONFLICT (user_id) DO NOTHING;
+        """,
+        P("CandidateId", candidateId));
+
+    private static async Task<ProfileRow> LoadProfileAsync(Db db, Guid candidateId)
+    {
+        var rows = await db.QueryAsync(
+            """
+            SELECT u.first_name, u.last_name, u.email, u.phone,
+                   p.headline, p.summary, p.city, p.country_code, p.skills, p.current_cv_id
             FROM portal.users u
             JOIN portal.candidate_profiles p ON p.user_id = u.id
             WHERE u.id = @CandidateId AND u.is_active = true;
-            """;
+            """,
+            r => new ProfileRow(
+                r.GetString(0), r.GetString(1), r.GetString(2), Text(r, 3),
+                Text(r, 4), Text(r, 5), Text(r, 6), Text(r, 7),
+                r.GetFieldValue<string[]>(8), r.IsDBNull(9) ? null : r.GetGuid(9)),
+            P("CandidateId", candidateId));
 
-        string firstName, lastName, email;
-        string? phone, headline, summary, city, countryCode;
-        string[] skills;
-        Guid? currentCvId;
+        return rows.Count > 0
+            ? rows[0]
+            : throw new ApplicationSubmissionException(
+                ApplicationSubmissionErrorKind.CandidateProfileNotFound, "Candidate profile was not found.");
+    }
 
-        await using (var profileCmd = new NpgsqlCommand(profileSql, connection, transaction))
-        {
-            profileCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            await using var reader = await profileCmd.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-            {
-                throw new ApplicationSubmissionException(
-                    ApplicationSubmissionErrorKind.CandidateProfileNotFound,
-                    "Candidate profile was not found.");
-            }
-
-            firstName = reader.GetString(0);
-            lastName = reader.GetString(1);
-            email = reader.GetString(2);
-            phone = reader.IsDBNull(3) ? null : reader.GetString(3);
-            headline = reader.IsDBNull(4) ? null : reader.GetString(4);
-            summary = reader.IsDBNull(5) ? null : reader.GetString(5);
-            city = reader.IsDBNull(6) ? null : reader.GetString(6);
-            countryCode = reader.IsDBNull(7) ? null : reader.GetString(7);
-            skills = reader.GetFieldValue<string[]>(8);
-            currentCvId = reader.IsDBNull(9) ? null : reader.GetGuid(9);
-        }
-
-        // 3. Load experiences for profile_snapshot
-        const string expSql = """
+    private static Task<List<ApplicationExperienceSnapshot>> LoadExperiencesAsync(Db db, Guid candidateId) =>
+        db.QueryAsync(
+            """
             SELECT employer, position, description, start_date, end_date
             FROM portal.candidate_experiences
             WHERE candidate_id = @CandidateId
             ORDER BY start_date DESC;
-            """;
+            """,
+            r => new ApplicationExperienceSnapshot(
+                Employer: r.GetString(0),
+                Position: r.GetString(1),
+                Description: Text(r, 2),
+                StartDate: r.GetFieldValue<DateOnly>(3),
+                EndDate: OptionalDate(r, 4)),
+            P("CandidateId", candidateId));
 
-        var experiences = new List<ApplicationExperienceSnapshot>();
-        await using (var expCmd = new NpgsqlCommand(expSql, connection, transaction))
-        {
-            expCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            await using var reader = await expCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                experiences.Add(new ApplicationExperienceSnapshot(
-                    Employer: reader.GetString(0),
-                    Position: reader.GetString(1),
-                    Description: reader.IsDBNull(2) ? null : reader.GetString(2),
-                    StartDate: reader.GetFieldValue<DateOnly>(3),
-                    EndDate: reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4)));
-            }
-        }
-
-        // 4. Load education for profile_snapshot
-        const string eduSql = """
+    private static Task<List<ApplicationEducationSnapshot>> LoadEducationAsync(Db db, Guid candidateId) =>
+        db.QueryAsync(
+            """
             SELECT school, field_of_study, degree, start_date, end_date
             FROM portal.candidate_education
             WHERE candidate_id = @CandidateId
             ORDER BY start_date DESC;
-            """;
+            """,
+            r => new ApplicationEducationSnapshot(
+                School: r.GetString(0),
+                FieldOfStudy: Text(r, 1),
+                Degree: Text(r, 2),
+                StartDate: r.GetFieldValue<DateOnly>(3),
+                EndDate: OptionalDate(r, 4)),
+            P("CandidateId", candidateId));
 
-        var education = new List<ApplicationEducationSnapshot>();
-        await using (var eduCmd = new NpgsqlCommand(eduSql, connection, transaction))
-        {
-            eduCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            await using var reader = await eduCmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                education.Add(new ApplicationEducationSnapshot(
-                    School: reader.GetString(0),
-                    FieldOfStudy: reader.IsDBNull(1) ? null : reader.GetString(1),
-                    Degree: reader.IsDBNull(2) ? null : reader.GetString(2),
-                    StartDate: reader.GetFieldValue<DateOnly>(3),
-                    EndDate: reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4)));
-            }
-        }
-
-        var snapshot = new ApplicationProfileSnapshot(
-            FirstName: firstName,
-            LastName: lastName,
-            Email: email,
-            Phone: phone,
-            Headline: headline,
-            Summary: summary,
-            City: city,
-            CountryCode: countryCode,
-            Skills: skills,
+    private static ApplicationProfileSnapshot ToSnapshot(
+        ProfileRow p,
+        List<ApplicationExperienceSnapshot> experiences,
+        List<ApplicationEducationSnapshot> education) =>
+        new(FirstName: p.FirstName,
+            LastName: p.LastName,
+            Email: p.Email,
+            Phone: p.Phone,
+            Headline: p.Headline,
+            Summary: p.Summary,
+            City: p.City,
+            CountryCode: p.CountryCode,
+            Skills: p.Skills,
             Experiences: experiences,
             Education: education);
 
-        // Determine documents to attach: explicit DocumentIds if provided, otherwise default to current_cv_id if set
-        var docsToAttach = new HashSet<Guid>();
+    // ---- Validation --------------------------------------------------------------------------------------
+
+    // The documents the candidate chose; when none are chosen, the current CV is used.
+    private static HashSet<Guid> ChooseDocuments(IReadOnlyList<Guid>? documentIds, Guid? currentCvId)
+    {
         if (documentIds is { Count: > 0 })
         {
-            foreach (var docId in documentIds.Where(id => id != Guid.Empty))
-            {
-                docsToAttach.Add(docId);
-            }
+            return documentIds.Where(id => id != Guid.Empty).ToHashSet();
         }
-        else if (currentCvId.HasValue)
+
+        return currentCvId.HasValue ? [currentCvId.Value] : [];
+    }
+
+    //Returns the company of the offer, or fails when the offer is missing, unpublished or expired.
+    private static async Task<Guid> GetOpenOfferCompanyAsync(Db db, Guid jobOfferId)
+    {
+        var rows = await db.QueryAsync(
+            "SELECT company_id, status, application_deadline FROM portal.job_offers WHERE id = @JobOfferId;",
+            r => (CompanyId: r.GetGuid(0),
+                  Status: r.GetString(1),
+                  Deadline: r.IsDBNull(2) ? (DateTimeOffset?)null : r.GetFieldValue<DateTimeOffset>(2)),
+            P("JobOfferId", jobOfferId));
+
+        if (rows.Count == 0)
         {
-            docsToAttach.Add(currentCvId.Value);
+            throw new ApplicationSubmissionException(
+                ApplicationSubmissionErrorKind.JobOfferNotFoundOrNotOpen, "Job offer was not found.");
         }
 
-        // 5. Verify job offer exists, is 'published', and deadline has not expired
-        const string jobCheckSql = """
-            SELECT company_id, status, application_deadline
-            FROM portal.job_offers
-            WHERE id = @JobOfferId;
-            """;
-
-        Guid companyId;
-        await using (var jobCmd = new NpgsqlCommand(jobCheckSql, connection, transaction))
+        var offer = rows[0];
+        if (offer.Status != "published" || offer.Deadline < DateTimeOffset.UtcNow)
         {
-            jobCmd.Parameters.AddWithValue("JobOfferId", jobOfferId);
-            await using var reader = await jobCmd.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-            {
-                throw new ApplicationSubmissionException(
-                    ApplicationSubmissionErrorKind.JobOfferNotFoundOrNotOpen,
-                    "Job offer was not found.");
-            }
-
-            companyId = reader.GetGuid(0);
-            var status = reader.GetString(1);
-            var deadline = reader.IsDBNull(2) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(2);
-
-            if (status != "published" || (deadline.HasValue && deadline.Value < DateTimeOffset.UtcNow))
-            {
-                throw new ApplicationSubmissionException(
-                    ApplicationSubmissionErrorKind.JobOfferNotFoundOrNotOpen,
-                    "Job offer is not open for applications.");
-            }
+            throw new ApplicationSubmissionException(
+                ApplicationSubmissionErrorKind.JobOfferNotFoundOrNotOpen, "Job offer is not open for applications.");
         }
 
-        // 6. Verify all selected documents belong to this candidate
-        if (docsToAttach.Count == 0)
+        return offer.CompanyId;
+    }
+
+    // At least one document (the CV) is required and every document must belong to the candidate.
+    private static async Task VerifyDocumentsAsync(Db db, Guid candidateId, HashSet<Guid> documents)
+    {
+        if (documents.Count == 0)
         {
             throw new ApplicationSubmissionException(
                 ApplicationSubmissionErrorKind.CvRequired,
                 "Pro odeslání přihlášky je nutné nahrát a přiložit životopis.");
         }
-        if (docsToAttach.Count > 0)
+
+        // Counts the candidate's own documents among the selected ones (= ANY(array) means "is in the list").
+        var owned = (long)(await db.ScalarAsync(
+            "SELECT COUNT(*) FROM portal.candidate_documents WHERE candidate_id = @CandidateId AND id = ANY(@DocIds);",
+            P("CandidateId", candidateId),
+            new NpgsqlParameter("DocIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = documents.ToArray() }))!;
+
+        if (owned != documents.Count)
         {
-            const string verifyDocsSql = """
-                SELECT COUNT(*)
-                FROM portal.candidate_documents
-                WHERE candidate_id = @CandidateId
-                  AND id = ANY(@DocIds);
-                """;
-
-            await using var docCheckCmd = new NpgsqlCommand(verifyDocsSql, connection, transaction);
-            docCheckCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            docCheckCmd.Parameters.Add(new NpgsqlParameter("DocIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
-            {
-                Value = docsToAttach.ToArray()
-            });
-
-            var validCount = (long)(await docCheckCmd.ExecuteScalarAsync(cancellationToken))!;
-            if (validCount != docsToAttach.Count)
-            {
-                throw new ApplicationSubmissionException(
-                    ApplicationSubmissionErrorKind.InvalidDocumentSelection,
-                    "One or more selected documents do not exist or do not belong to the current user.");
-            }
+            throw new ApplicationSubmissionException(
+                ApplicationSubmissionErrorKind.InvalidDocumentSelection,
+                "One or more selected documents do not exist or do not belong to the current user.");
         }
+    }
 
-        // 7. Insert application into portal.applications
-        const string insertAppSql = """
-            INSERT INTO portal.applications (
-                job_offer_id, company_id, candidate_id, status, cover_message, profile_snapshot
-            )
-            VALUES (
-                @JobOfferId, @CompanyId, @CandidateId, 'submitted', @CoverMessage, @ProfileSnapshot
-            )
-            RETURNING id, submitted_at, updated_at;
-            """;
+    // ---- Saving the application --------------------------------------------------------------------------
 
-        Guid applicationId;
-        DateTimeOffset submittedAt;
-        DateTimeOffset updatedAt;
-        var trimmedCover = string.IsNullOrWhiteSpace(coverMessage) ? null : coverMessage.Trim();
-
+    private static async Task<(Guid Id, DateTimeOffset SubmittedAt, DateTimeOffset UpdatedAt)> InsertApplicationAsync(
+        Db db,
+        Guid jobOfferId,
+        Guid companyId,
+        Guid candidateId,
+        string? coverMessage,
+        ApplicationProfileSnapshot snapshot)
+    {
         try
         {
-            await using var appCmd = new NpgsqlCommand(insertAppSql, connection, transaction);
-            appCmd.Parameters.AddWithValue("JobOfferId", jobOfferId);
-            appCmd.Parameters.AddWithValue("CompanyId", companyId);
-            appCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            appCmd.Parameters.AddWithValue("CoverMessage", (object?)trimmedCover ?? DBNull.Value);
-            appCmd.Parameters.Add(new NpgsqlParameter("ProfileSnapshot", NpgsqlDbType.Jsonb)
-            {
-                Value = JsonSerializer.Serialize(snapshot, JsonOptions)
-            });
+            // RETURNING gives back the values generated by the database (id and timestamps).
+            var rows = await db.QueryAsync(
+                """
+                INSERT INTO portal.applications (job_offer_id, company_id, candidate_id, status, cover_message, profile_snapshot)
+                VALUES (@JobOfferId, @CompanyId, @CandidateId, 'submitted', @CoverMessage, @ProfileSnapshot)
+                RETURNING id, submitted_at, updated_at;
+                """,
+                r => (r.GetGuid(0), r.GetFieldValue<DateTimeOffset>(1), r.GetFieldValue<DateTimeOffset>(2)),
+                P("JobOfferId", jobOfferId),
+                P("CompanyId", companyId),
+                P("CandidateId", candidateId),
+                P("CoverMessage", coverMessage),
+                new NpgsqlParameter("ProfileSnapshot", NpgsqlDbType.Jsonb)
+                {
+                    Value = JsonSerializer.Serialize(snapshot, JsonOptions)
+                });
 
-            await using var reader = await appCmd.ExecuteReaderAsync(cancellationToken);
-            await reader.ReadAsync(cancellationToken);
-            applicationId = reader.GetGuid(0);
-            submittedAt = reader.GetFieldValue<DateTimeOffset>(1);
-            updatedAt = reader.GetFieldValue<DateTimeOffset>(2);
+            return rows[0];
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
+            // A candidate may apply to a job offer only once (unique constraint on offer + candidate).
             throw new ApplicationSubmissionException(
                 ApplicationSubmissionErrorKind.AlreadyApplied,
                 "You have already submitted an application for this job offer.");
         }
+    }
 
-        // 8. Attach selected documents in portal.application_documents
-        if (docsToAttach.Count > 0)
+    private static async Task AttachDocumentsAsync(Db db, Guid applicationId, Guid candidateId, HashSet<Guid> documents)
+    {
+        foreach (var documentId in documents)
         {
-            const string attachDocsSql = """
+            await db.ExecuteAsync(
+                """
                 INSERT INTO portal.application_documents (application_id, document_id, candidate_id)
-                SELECT @ApplicationId, unnest(@DocIds::uuid[]), @CandidateId;
-                """;
-
-            await using var attachCmd = new NpgsqlCommand(attachDocsSql, connection, transaction);
-            attachCmd.Parameters.AddWithValue("ApplicationId", applicationId);
-            attachCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            attachCmd.Parameters.Add(new NpgsqlParameter("DocIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
-            {
-                Value = docsToAttach.ToArray()
-            });
-
-            await attachCmd.ExecuteNonQueryAsync(cancellationToken);
+                VALUES (@ApplicationId, @DocumentId, @CandidateId);
+                """,
+                P("ApplicationId", applicationId), P("DocumentId", documentId), P("CandidateId", candidateId));
         }
+    }
 
-        // 9. Initialize application_stages from recruitment_stages
-        const string initStagesSql = """
-            INSERT INTO portal.application_stages (application_id, stage_id, job_offer_id, company_id, status)
-            SELECT @ApplicationId, rs.id, @JobOfferId, @CompanyId, 'pending'
-            FROM portal.recruitment_stages rs
-            WHERE rs.job_offer_id = @JobOfferId
-            ORDER BY rs.position ASC;
-            """;
+    // Every recruitment stage of the offer starts as 'pending' for the new application.
+    private static Task CreateStagesAsync(Db db, Guid applicationId, Guid jobOfferId, Guid companyId) => db.ExecuteAsync(
+        """
+        INSERT INTO portal.application_stages (application_id, stage_id, job_offer_id, company_id, status)
+        SELECT @ApplicationId, id, @JobOfferId, @CompanyId, 'pending'
+        FROM portal.recruitment_stages
+        WHERE job_offer_id = @JobOfferId;
+        """,
+        P("ApplicationId", applicationId), P("JobOfferId", jobOfferId), P("CompanyId", companyId));
 
-        await using (var stagesCmd = new NpgsqlCommand(initStagesSql, connection, transaction))
-        {
-            stagesCmd.Parameters.AddWithValue("ApplicationId", applicationId);
-            stagesCmd.Parameters.AddWithValue("JobOfferId", jobOfferId);
-            stagesCmd.Parameters.AddWithValue("CompanyId", companyId);
-            await stagesCmd.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        // 10. Create conversation row for chat
-        const string createConvSql = """
+    // One chat conversation exists per application; messages are added to it later.
+    private static Task CreateConversationAsync(Db db, Guid applicationId, Guid companyId, Guid candidateId) =>
+        db.ExecuteAsync(
+            """
             INSERT INTO portal.conversations (application_id, company_id, candidate_id)
             VALUES (@ApplicationId, @CompanyId, @CandidateId);
-            """;
+            """,
+            P("ApplicationId", applicationId), P("CompanyId", companyId), P("CandidateId", candidateId));
 
-        await using (var convCmd = new NpgsqlCommand(createConvSql, connection, transaction))
+    // ---- Helpers -----------------------------------------------------------------------------------------
+
+    private static NpgsqlParameter P(string name, object? value) => new(name, value ?? DBNull.Value);
+
+    private static string? Text(NpgsqlDataReader r, int index) => r.IsDBNull(index) ? null : r.GetString(index);
+
+    private static DateOnly? OptionalDate(NpgsqlDataReader r, int index) =>
+        r.IsDBNull(index) ? null : r.GetFieldValue<DateOnly>(index);
+
+    private sealed record ProfileRow(
+        string FirstName,
+        string LastName,
+        string Email,
+        string? Phone,
+        string? Headline,
+        string? Summary,
+        string? City,
+        string? CountryCode,
+        string[] Skills,
+        Guid? CurrentCvId);
+
+    // Runs parameterised SQL commands inside the submission transaction.
+    private sealed class Db(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    {
+        public async Task<int> ExecuteAsync(string sql, params NpgsqlParameter[] parameters)
         {
-            convCmd.Parameters.AddWithValue("ApplicationId", applicationId);
-            convCmd.Parameters.AddWithValue("CompanyId", companyId);
-            convCmd.Parameters.AddWithValue("CandidateId", candidateId);
-            await convCmd.ExecuteNonQueryAsync(cancellationToken);
+            await using var command = Create(sql, parameters);
+            return await command.ExecuteNonQueryAsync(ct);
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        public async Task<object?> ScalarAsync(string sql, params NpgsqlParameter[] parameters)
+        {
+            await using var command = Create(sql, parameters);
+            return await command.ExecuteScalarAsync(ct);
+        }
 
-        return new SubmittedApplicationResult(
-            Id: applicationId,
-            JobOfferId: jobOfferId,
-            CompanyId: companyId,
-            CandidateId: candidateId,
-            Status: ApplicationStatuses.Submitted,
-            CoverMessage: trimmedCover,
-            ProfileSnapshot: snapshot,
-            AttachedDocumentIds: docsToAttach.ToList(),
-            SubmittedAt: submittedAt,
-            UpdatedAt: updatedAt);
+        public async Task<List<T>> QueryAsync<T>(
+            string sql, Func<NpgsqlDataReader, T> map, params NpgsqlParameter[] parameters)
+        {
+            await using var command = Create(sql, parameters);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            var rows = new List<T>();
+            while (await reader.ReadAsync(ct))
+            {
+                rows.Add(map(reader));
+            }
+
+            return rows;
+        }
+
+        private NpgsqlCommand Create(string sql, NpgsqlParameter[] parameters)
+        {
+            var command = new NpgsqlCommand(sql, connection, transaction);
+            command.Parameters.AddRange(parameters);
+            return command;
+        }
     }
 }

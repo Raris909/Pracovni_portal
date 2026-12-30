@@ -273,6 +273,7 @@ small {
 }
 
 .utility-bar {
+    position: relative;
     grid-area: tools;
     z-index: 1;
     align-self: center;
@@ -531,6 +532,7 @@ fieldset>div:not(.actions),
     display: grid;
     gap: 5px;
     min-width: 0;
+    align-content: start;
 }
 
 form>button,
@@ -574,7 +576,15 @@ legend {
     font-size: 14px;
 }
 
-.validation-errors:empty {
+.validation-errors {
+    background: var(--danger-surface);
+    border-radius: var(--radius);
+    margin: 0;
+    padding: 12px 16px 12px 32px;
+}
+
+.validation-errors:empty,
+.auth-surface [aria-live]:empty {
     display: none;
 }
 
@@ -854,9 +864,26 @@ summary {
 }
 
 .auth-surface {
-    width: min(100%, 440px);
+    width: min(100%, 450px);
+    border-radius: var(--panel-radius);
+    border-color: var(--panel-line);
+    box-shadow: var(--panel-shadow);
+    background: linear-gradient(145deg, var(--banner), transparent 190px), var(--surface);
     margin: 18px auto;
     padding: clamp(22px, 4vw, 36px);
+}
+
+.registration {
+    width: min(100%, 570px);
+}
+
+.auth-surface h1 {
+    margin-bottom: 4px;
+}
+
+.auth-intro {
+    color: var(--muted);
+    margin: 0 0 24px;
 }
 
 .auth-symbol {
@@ -867,7 +894,17 @@ summary {
     background: var(--accent-light);
     color: var(--accent);
     border-radius: var(--radius);
-    margin-bottom: 16px;
+    margin-bottom: 12px;
+}
+
+/* Keep the submit button in place when the last input validates on blur. */
+.auth-surface form>div:has(+ .checkbox-item) [aria-live] {
+    display: block;
+    min-height: 1.5rem;
+}
+
+.auth-surface .checkbox-item {
+    margin-top: -12px;
 }
 
 .auth-surface form>button {
@@ -876,6 +913,7 @@ summary {
 }
 
 .auth-switch {
+    text-align: center;
     margin: 20px 0 0;
     padding-top: 16px;
     border-top: 1px solid var(--line);
@@ -889,8 +927,55 @@ summary {
 
 .field-hint {
     color: var(--muted);
-    font-size: 12px;
-    margin: -7px 0 0;
+    font-size: 13px;
+    margin: 0;
+}
+
+form:where(:not(.search-panel)) {
+    gap: 16px 20px;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+form:where(:not(.search-panel)) :is(input:not([type=checkbox],[type=radio],[type=file]), textarea, select) {
+    min-height: 44px;
+    padding-block: 10px;
+    padding-left: 13px;
+    font-size: 16px;
+}
+
+form:where(:not(.search-panel)) :is(input, textarea, select):focus {
+    box-shadow: 0 0 0 4px var(--accent-light);
+}
+
+form:where(:not(.search-panel)) .invalid {
+    background-color: var(--danger-surface);
+    border-color: var(--danger);
+}
+
+form:where(:not(.search-panel)) :is(button[type=submit], .actions a) {
+    min-height: 44px;
+    padding-inline: 20px;
+}
+
+.editor-intro {
+    margin: 0;
+    color: var(--muted);
+}
+
+.job-editor fieldset {
+    padding: 16px;
+    background: var(--subtle);
+    border-color: var(--panel-line);
+}
+
+.editor-grid>.actions {
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+}
+
+:is(.editor-grid, .registration form)> :is(.full-field, fieldset, .actions, button, .validation-errors),
+.job-editor fieldset>.full-field {
+    grid-column: 1 / -1;
 }
 
 .catalog-banner {
@@ -1378,6 +1463,369 @@ summary {
     top: 5px;
 }
 
+/* Notification bell and preview */
+.bell-container {
+    display: flex;
+}
+
+button.notification-bell {
+    position: relative;
+    background: transparent;
+}
+
+.notification-bell[aria-expanded=true] {
+    color: var(--accent);
+    background: var(--accent-light);
+}
+
+.notification-bell strong {
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    padding: 2px 5px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 11px;
+    line-height: 1.25;
+}
+
+portal-notifications {
+    position: absolute;
+    top: 100%;
+    right: min(var(--gutter), 3vw);
+    width: min(400px, 94vw);
+    max-height: calc(100dvh - 82px);
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-radius);
+    background: var(--surface);
+    box-shadow: 0 15px 44px rgb(18 15 54 / 20%);
+}
+
+portal-notifications .heading,
+portal-notifications .all {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 18px;
+}
+
+portal-notifications .heading {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    font-size: 17px;
+    border-bottom: 1px solid var(--line);
+}
+
+portal-notifications .heading span {
+    font-size: 13px;
+    color: var(--muted);
+}
+
+portal-notifications .all {
+    justify-content: center;
+    font-weight: 600;
+    text-decoration: none;
+    border-top: 1px solid var(--line);
+}
+
+portal-notifications .all:hover {
+    background: var(--row-hover);
+}
+
+portal-notifications .settings {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius);
+}
+
+portal-notifications .settings:hover {
+    background: var(--accent-light);
+}
+
+/* Notification list */
+.notification-actions {
+    gap: .75rem;
+    margin-block: 1rem;
+}
+
+.notification-actions [role=group] {
+    display: flex;
+    gap: .25rem;
+    margin-right: auto;
+}
+
+.notification-actions [aria-pressed=true] {
+    color: var(--accent);
+    background: var(--accent-light);
+    border-color: var(--accent);
+}
+
+.notification-list.preview {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.notification-list.inbox {
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    overflow: hidden;
+    background: var(--surface);
+}
+
+.notification-list [role=status],
+.notification-list [role=alert] {
+    padding: 1.5rem 1rem;
+    text-align: center;
+    color: var(--muted);
+}
+
+.notification-list [role=alert] button {
+    display: flex;
+    margin: .7rem auto 0;
+}
+
+.notice {
+    display: flex;
+    align-items: center;
+}
+
+.notice + .notice {
+    border-top: 1px solid var(--line);
+}
+
+.notice.unread {
+    box-shadow: inset 3px 0 var(--accent);
+    background: var(--accent-light);
+}
+
+.notice:hover {
+    background: var(--row-hover);
+}
+
+.notice button {
+    background: transparent;
+    color: var(--ink);
+}
+
+.notice button:focus-visible {
+    outline-offset: -3px;
+}
+
+.notice .detail {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    justify-content: stretch;
+    text-align: left;
+    gap: .2rem;
+    padding: 1rem 1.2rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: normal;
+}
+
+.notice .detail:hover strong,
+.notice small b {
+    color: var(--accent);
+}
+
+.notice .detail span,
+.notice small {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.notification-list.preview .detail span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.notice .mark {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    margin-right: 10px;
+    color: var(--accent);
+    border-radius: 50%;
+}
+
+.notice .mark:hover {
+    background: var(--surface);
+    box-shadow: var(--panel-shadow);
+}
+
+/* Account and notification preferences */
+.notification-settings {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 16px clamp(16px, 2.2vw, 28px);
+    border: 1px solid var(--accent-line);
+    border-radius: var(--panel-radius);
+    background: var(--accent-light);
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.notification-settings .bell {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    background: var(--surface);
+    border-radius: 50%;
+}
+
+.notification-settings small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.notification-settings:hover,
+.notification-settings:focus-visible {
+    border-color: var(--accent);
+}
+
+.notification-settings:hover strong {
+    text-decoration: underline;
+}
+
+.notification-preferences {
+    max-width: 760px;
+}
+
+.notification-preferences fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.notification-preferences fieldset + fieldset {
+    margin-top: 1.2rem;
+}
+
+.notification-preferences legend {
+    font-size: 18px;
+    font-weight: 700;
+    padding: 0 0 .7rem;
+}
+
+.notification-preferences .actions {
+    gap: .75rem;
+    margin-top: 1rem;
+}
+
+.notification-back a {
+    min-height: 36px;
+}
+
+.notification-back a:hover {
+    text-decoration: underline;
+}
+
+.notification-preferences .status-success-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+}
+
+.notification-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    cursor: pointer;
+    padding: 1rem 0;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+    color: var(--ink);
+}
+
+.notification-switch small {
+    display: block;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: normal;
+    margin-top: .2rem;
+}
+
+.notification-switch input[type=checkbox] {
+    appearance: none;
+    width: 44px;
+    height: 26px;
+    border: 1px solid var(--control-line);
+    border-radius: 20px;
+    background: var(--subtle);
+    padding: 3px;
+    cursor: pointer;
+}
+
+.notification-switch input::before {
+    content: "";
+    display: block;
+    width: 18px;
+    height: 18px;
+    background: var(--muted);
+    border-radius: 50%;
+}
+
+.notification-switch input:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.notification-switch input:checked::before {
+    transform: translateX(18px);
+    background: var(--on-accent);
+}
+
+@media (forced-colors: active) {
+    .notification-switch input[type=checkbox] {
+        appearance: auto;
+    }
+
+    .notification-switch input::before {
+        display: none;
+    }
+}
+
+.reminder-time {
+    display: flex;
+    gap: .75rem;
+    flex-wrap: wrap;
+    align-items: end;
+    padding-bottom: 1rem;
+}
+
+.reminder-time label {
+    display: grid;
+    gap: .25rem;
+    font-size: 14px;
+}
+
+.reminder-time input[type=number] {
+    width: 6rem;
+}
+
+.reminder-time span {
+    padding-bottom: .6rem;
+    color: var(--muted);
+    font-size: 14px;
+}
+
 @media (min-width: 721px) {
     .account-section {
         display: grid;
@@ -1398,13 +1846,10 @@ summary {
         grid-row: 1;
     }
 
-    .job-editor {
+    form.editor-grid,
+    .registration form:where(:not(.search-panel)) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         max-width: 54rem;
-    }
-
-    .job-editor> :is(.full-field, fieldset, .actions, .validation-errors) {
-        grid-column: 1 / -1;
     }
 
     .job-editor fieldset {
@@ -1416,8 +1861,9 @@ summary {
 .job-editor {
     padding: clamp(16px, 2vw, 26px);
     background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
 }
 
 @media (max-width: 1190px) {
@@ -1478,7 +1924,12 @@ summary {
         background: var(--surface);
     }
 
+    portal-notifications {
+        top: 58px;
+    }
+
     .utility-bar {
+        position: static;
         justify-self: stretch;
         align-self: stretch;
         background: var(--surface);
@@ -1770,6 +2221,14 @@ summary {
     }
 }
 
+/* Keep room for the bell and account controls on narrow screens. */
+@media (max-width: 435px) {
+    .portal-shell:has(.notification-bell) .brand {
+        font-size: 0;
+        gap: 0;
+    }
+}
+
 h1[tabindex="-1"]:focus {
     outline: none;
 }
@@ -1811,4 +2270,86 @@ h1[tabindex="-1"]:focus {
     gap: 5px;
     min-width: 0;
     max-width: 100%;
+}
+
+.stage-transition {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+    margin-top: 12px;
+    max-width: 33rem;
+}
+
+.stage-transition .field {
+    flex: 1 1 15rem;
+}
+
+.stage-transition :is(select, button),
+.evaluation-editor button {
+    min-height: 44px;
+}
+
+.stage-transition select {
+    font-size: 16px;
+    padding-left: 13px;
+}
+
+.evaluation-editor {
+    margin-top: 16px;
+    max-width: 56rem;
+    padding: clamp(12px, 2vw, 22px);
+    background: var(--subtle);
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-radius);
+    container-type: inline-size;
+}
+
+.evaluation-editor h5 {
+    margin: 0;
+    font-size: 17px;
+}
+
+.evaluation-editor>.evaluation-fields {
+    gap: 16px;
+    align-items: start;
+}
+
+@container (min-width: 32rem) {
+    .evaluation-editor>.evaluation-fields {
+        grid-template-columns: 11rem minmax(0, 1fr);
+        gap: 20px;
+    }
+}
+
+.evaluation-score {
+    position: relative;
+    max-width: 11rem;
+}
+
+.evaluation-score input {
+    width: 100%;
+    padding-right: 64px;
+    font-weight: 600;
+}
+
+.evaluation-score span {
+    position: absolute;
+    inset: 0 14px 0 auto;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.evaluation-editor textarea {
+    line-height: 1.5;
+    min-height: 8rem;
+}
+
+@media (max-width: 520px) {
+    .stage-transition button,
+    .evaluation-editor button {
+        width: 100%;
+    }
 }

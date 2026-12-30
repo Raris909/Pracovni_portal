@@ -27,28 +27,29 @@ else
         <p role="alert">@error</p>
     }
 
-    <EditForm class="job-editor" Model="model" OnValidSubmit="SaveAsync">
+    <EditForm class="job-editor editor-grid" Model="model" OnValidSubmit="SaveAsync">
         <DataAnnotationsValidator />
+        <p class="editor-intro full-field">Nabídku uložíte jako koncept. Zveřejnit ji můžete později v seznamu pozic.</p>
 
         <div class="full-field">
             <label for="title">Název pozice</label>
-            <InputText id="title" @bind-Value="model.Title" />
+            <InputText id="title" placeholder="Např. projektový manažer" @bind-Value="model.Title" />
         </div>
 
         <div>
             <label for="work-mode">Režim práce</label>
             <InputSelect id="work-mode" @bind-Value="model.WorkMode">
-                <option value="">-- Vyberte režim --</option>
-                <option value="@WorkModes.Onsite">Na pracovišti (Onsite)</option>
+                <option value="">Vyberte režim práce</option>
+                <option value="@WorkModes.Onsite">Na pracovišti</option>
                 <option value="@WorkModes.Hybrid">Hybridní</option>
-                <option value="@WorkModes.Remote">Remote</option>
+                <option value="@WorkModes.Remote">Na dálku</option>
             </InputSelect>
         </div>
 
         <div>
             <label for="employment-type">Typ úvazku</label>
             <InputSelect id="employment-type" @bind-Value="model.EmploymentType">
-                <option value="">-- Vyberte úvazek --</option>
+                <option value="">Vyberte typ úvazku</option>
                 <option value="@EmploymentTypes.FullTime">Plný úvazek</option>
                 <option value="@EmploymentTypes.PartTime">Zkrácený úvazek</option>
                 <option value="@EmploymentTypes.Contract">Kontrakt / IČO</option>
@@ -57,31 +58,37 @@ else
         </div>
 
         <div>
-            <label for="location">Lokalita (Město / Adresa)</label>
+            <label for="location">Místo práce</label>
             <InputText id="location" @bind-Value="model.Location" placeholder="např. Praha" />
         </div>
 
+        <div>
+            <label for="deadline">Uzávěrka přihlášek</label>
+            <InputDate id="deadline" @bind-Value="deadlineLocalDate" />
+        </div>
+
         <fieldset>
-            <legend>Ohodnocení / Mzda (nepovinné)</legend>
+            <legend>Mzda (nepovinné)</legend>
+            <p class="field-hint full-field">Stačí zadat jednu hranici mzdy. K částce doplňte měnu a období.</p>
             <div>
-                <label for="salary-min">Minimální mzda</label>
+                <label for="salary-min">Mzda od</label>
                 <InputNumber id="salary-min" @bind-Value="model.SalaryMin" />
             </div>
 
             <div>
-                <label for="salary-max">Maximální mzda</label>
+                <label for="salary-max">Mzda do</label>
                 <InputNumber id="salary-max" @bind-Value="model.SalaryMax" />
             </div>
 
             <div>
-                <label for="salary-currency">Měna (3 velká písmena, např. CZK, EUR)</label>
-                <InputText id="salary-currency" @bind-Value="salaryCurrencyInput" placeholder="CZK" />
+                <label for="salary-currency">Měna</label>
+                <InputText id="salary-currency" @bind-Value="salaryCurrencyInput" maxlength="3" placeholder="CZK" />
             </div>
 
             <div>
-                <label for="salary-period">Perioda</label>
+                <label for="salary-period">Období</label>
                 <InputSelect id="salary-period" @bind-Value="salaryPeriodInput">
-                    <option value="">-- Bez periody --</option>
+                    <option value="">Vyberte období</option>
                     <option value="@SalaryPeriods.Month">Měsíčně</option>
                     <option value="@SalaryPeriods.Hour">Hodinově</option>
                     <option value="@SalaryPeriods.Year">Ročně</option>
@@ -89,19 +96,14 @@ else
             </div>
         </fieldset>
 
-        <div>
-            <label for="deadline">Uzávěrka přihlášek</label>
-            <InputDate id="deadline" @bind-Value="deadlineLocalDate" />
-        </div>
-
         <div class="full-field">
-            <label for="description">Detailní popis pozice</label>
-            <InputTextArea id="description" @bind-Value="model.Description" rows="6" />
+            <label for="description">Popis pozice</label>
+            <InputTextArea id="description" placeholder="Popište hlavní úkoly, tým a výhody práce u vás." @bind-Value="model.Description" rows="6" />
         </div>
 
         <div class="full-field">
             <label for="requirements">Požadavky na uchazeče</label>
-            <InputTextArea id="requirements" @bind-Value="model.Requirements" rows="6" />
+            <InputTextArea id="requirements" placeholder="Které dovednosti jsou nezbytné a které jsou výhodou?" @bind-Value="model.Requirements" rows="6" />
         </div>
 
         <div class="actions">
@@ -181,7 +183,7 @@ else
             {
                 if (job.Status != JobOfferStatuses.Draft)
                 {
-                    error = "Upravovat lze pouze nabídky ve stavu koncept (draft).";
+                    error = "Upravit můžete jen nabídky uložené jako koncept.";
                     return;
                 }
 
