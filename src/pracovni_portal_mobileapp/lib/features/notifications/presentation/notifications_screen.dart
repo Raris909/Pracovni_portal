@@ -176,9 +176,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       final chat = item['conversationId'];
       final application = item['applicationId'];
       if (chat != null) {
-        context.push('/conversations/$chat');
+        await context.push('/conversations/$chat');
       } else if (application != null) {
-        context.push('/applications/$application');
+        await context.push('/notifications/applications/$application');
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);

@@ -60,6 +60,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) =>
             ChatRoomScreen(conversationId: state.pathParameters['id']!),
       ),
+      GoRoute(
+        path: '/notifications/applications/:id',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            ApplicationDetailScreen(applicationId: state.pathParameters['id']!),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             MainScaffold(navigationShell: navigationShell),
